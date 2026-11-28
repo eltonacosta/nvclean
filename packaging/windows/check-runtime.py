@@ -65,7 +65,7 @@ def sha256_value(value):
 
 
 def validate_self_test(report, stage):
-    # Backend 41ffc42 report v1. Synthetic Python reports are negative gate
+    # Backend caad0070 report v1, voiced-marker-v2 alignment. Synthetic reports are
     # probes only, never proof that native DSP ran on this host.
     fields(report, 'report_version kind ok engine_version audio_captured hash_encoding dll processing tests alignment')
     if report['hash_encoding'] != 'SHA256 of IEEE754 float32 little-endian bytes (fixtures); raw DLL file bytes (DLL)':
@@ -102,13 +102,22 @@ def validate_self_test(report, stage):
     if processing['channels'] != [1,2] or any(type(x) is not int for x in processing['channels']):
         raise ValueError('Mono and stereo tests required')
     alignment = report['alignment']
-    fields(alignment, 'measured delay_samples correlation search_max_samples')
+    fields(alignment, 'measured delay_samples correlation search_max_samples fixture_id reference_filter peak_exclusion_samples distant_correlation distant_margin adjacent_margin')
     if alignment['measured'] is not True or type(alignment['search_max_samples']) is not int or alignment['search_max_samples'] != 1920:
         raise ValueError('Alignment was not measured over agreed search range')
     delay = alignment['delay_samples']
     if type(delay) is not int or not 0 <= delay <= 1920 or type(processing['dry_delay_samples']) is not int or processing['dry_delay_samples'] != delay:
         raise ValueError('Inconsistent measured dry delay')
-    number(alignment['correlation'], 0.45, 1.0000001)
+    number(alignment['correlation'], 0.65, 1.0000001)
+    if alignment['fixture_id'] != 'voiced-marker-v2' or alignment['reference_filter'] != 'rnnoise-v0.2-highpass':
+        raise ValueError('Versioned native alignment fixture/reference required')
+    if type(alignment['peak_exclusion_samples']) is not int or alignment['peak_exclusion_samples'] != 8:
+        raise ValueError('Wrong native alignment peak exclusion')
+    number(alignment['distant_correlation'], -sys.float_info.max, sys.float_info.max)
+    number(alignment['distant_margin'], 0.05, sys.float_info.max)
+    number(alignment['adjacent_margin'], 0.0001, sys.float_info.max)
+    if abs(alignment['correlation'] - alignment['distant_correlation'] - alignment['distant_margin']) >= 1e-9:
+        raise ValueError('Inconsistent native distant-peak margin')
     required_tests = {'alignment-real','bypass-mono-replica','bypass-stereo','wet-scale-mono','wet-scale-stereo'}
     tests = report['tests']
     if not isinstance(tests, list) or len(tests) != len(required_tests):

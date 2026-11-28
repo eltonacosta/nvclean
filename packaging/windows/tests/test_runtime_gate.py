@@ -31,7 +31,9 @@ class RuntimeGate(unittest.TestCase):
                     dll=dict(loaded=True,path=str(self.dll.resolve()),sha256=hashlib.sha256(self.dll.read_bytes()).hexdigest(),
                              abi='cdecl',model='builtin-default',exports=['rnnoise_get_frame_size','rnnoise_create','rnnoise_process_frame','rnnoise_destroy']),
                     processing=dict(rate_hz=48000,frame_samples=480,channels=[1,2],dry_delay_samples=960),
-                    alignment=dict(measured=True,delay_samples=960,correlation=0.8,search_max_samples=1920),
+                    alignment=dict(measured=True,delay_samples=960,correlation=0.8,search_max_samples=1920,
+                                   fixture_id='voiced-marker-v2',reference_filter='rnnoise-v0.2-highpass',
+                                   peak_exclusion_samples=8,distant_correlation=0.7,distant_margin=0.1,adjacent_margin=0.001),
                     tests=[dict(name=name,passed=True,samples=38400 if name=='alignment-real' else 15360,
                                 channels=2 if 'stereo' in name else 1,output_channels=1 if name=='alignment-real' else 2,
                                 input_sha256='1'*64,output_sha256='2'*64,finite=True,max_abs_error=0.0,
@@ -76,6 +78,51 @@ class RuntimeGate(unittest.TestCase):
             bad[section][key] = value
             with self.subTest(section=section,key=key,value=value), self.assertRaises(ValueError):
                 gate.validate_self_test(bad,self.stage)
+
+    def test_alignment_rejects_legacy_report(self):
+        report = self.report()
+        report['alignment'] = dict(measured=True,delay_samples=960,correlation=0.8,search_max_samples=1920)
+        with self.assertRaises(ValueError):
+            gate.validate_self_test(report,self.stage)
+
+    def test_alignment_requires_v2_identity_and_peak_exclusion(self):
+        for key,value in [('fixture_id','filtered-noise-v1'),('fixture_id',None),
+                          ('reference_filter','none'),('reference_filter',None),
+                          ('peak_exclusion_samples',7),('peak_exclusion_samples',9),
+                          ('peak_exclusion_samples',8.0),('peak_exclusion_samples',True),
+                          ('peak_exclusion_samples','8')]:
+            report = self.report()
+            report['alignment'][key] = value
+            with self.subTest(key=key,value=value), self.assertRaises(ValueError):
+                gate.validate_self_test(report,self.stage)
+
+    def test_alignment_metrics_reject_nonfinite_and_non_numeric_values(self):
+        for key in ('correlation','distant_correlation','distant_margin','adjacent_margin'):
+            for value in (float('nan'),float('inf'),float('-inf'),True,None,'0.8'):
+                report = self.report()
+                report['alignment'][key] = value
+                with self.subTest(key=key,value=value), self.assertRaises(ValueError):
+                    gate.validate_self_test(report,self.stage)
+
+    def test_alignment_rejects_weak_or_inconsistent_peaks(self):
+        for changes in [dict(correlation=0.64,distant_correlation=0.54),
+                        dict(correlation=1.000001,distant_correlation=0.900001),
+                        dict(distant_margin=0.049999,distant_correlation=0.750001),
+                        dict(adjacent_margin=0.00009999),dict(adjacent_margin=-1),
+                        dict(distant_margin=0.2),dict(distant_correlation=0.6),
+                        dict(distant_margin=0.1 + 2e-9),dict(distant_margin=0.1 - 2e-9)]:
+            report = self.report()
+            report['alignment'].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                gate.validate_self_test(report,self.stage)
+
+    def test_alignment_accepts_v2_thresholds_and_roundoff(self):
+        for changes in [dict(correlation=0.65,distant_correlation=0.60,distant_margin=0.05,adjacent_margin=0.0001),
+                        dict(distant_margin=0.1 + 5e-10),dict(distant_margin=0.1 - 5e-10)]:
+            report = self.report()
+            report['alignment'].update(changes)
+            with self.subTest(changes=changes):
+                gate.validate_self_test(report,self.stage)
 
     def test_native_fixtures_missing_zero_samples_and_invalid_hashes_fail(self):
         for key,value in [('samples',0),('samples',True),('input_sha256','bad'),('output_sha256','xyz'*22),
