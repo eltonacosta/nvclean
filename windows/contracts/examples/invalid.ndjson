@@ -1,0 +1,17 @@
+{"v":2,"id":1,"method":"status","params":{}}
+{"v":1,"id":0,"method":"status","params":{}}
+{"v":1,"id":1,"method":"intensity","params":{"value":1.1}}
+{"v":1,"id":1,"method":"intensity","params":{"value":"0.6"}}
+{"v":1,"id":1,"method":"start","params":{"mic_id":"example:mic"}}
+{"v":1,"id":1,"method":"off","params":{"stop":true}}
+{"v":1,"id":1,"method":"mic","params":{"id":""}}
+{"v":1,"id":1,"method":"capture-system","params":{}}
+{"v":1,"id":1,"method":"status","params":{},"token":"example-not-a-secret"}
+{"v":1,"id":1,"ok":true,"result":{"enabled":true}}
+{"v":1,"event":"meter","seq":0,"revision":0,"input_dbfs":-30,"output_dbfs":-50}
+{"v":1,"event":"meter","seq":1,"revision":0,"input_dbfs":null,"output_dbfs":-101}
+{"v":1,"id":1,"method":"status"}
+{"v":1,"id":true,"method":"status","params":{}}
+{"v":1,"id":1,"method":"intensity","params":{"value":NaN}}
+{"v":1,"id":1,"method":"status","params":{},"id":2}
+{"v":1,"id":1,"method":"status","params":{}
