@@ -136,10 +136,12 @@ verificados por SHA256, com snapshot completo e invariantes, além dos checks
 nomeados do motor. Relatório parcial não passa. O self-test proposto v1 exige
 DLL cdecl/modelo padrão, caminho absoluto e SHA256 iguais ao arquivo de staging,
 tamanho/taxa/canais, delay medido e correlação finita acima do limiar nativo.
-Exige alignment-real, bypass mono-replica/stereo e wet-scale mono/stereo com
-amostras positivas, hashes válidos, assertions passed/finite e erro/peak/RMS
-finitos. Não aceita apenas `ok:true`. Shape/limiares finais e fixture nativa
-ainda dependem da entrega exata do Backend; este gate é preparação parcial.
+Exige o shape exato Backend `41ffc42`: alignment-real com 38400 amostras e os
+quatro testes bypass/wet mono/stereo com 15360, canais entrada/saída exatos,
+hashes válidos, assertions passed/finite, referência independente e erro≤1e-6
+com tolerância1e-6 nos quatro testes. Peak normalizado≤1 e RMS>1e-7; alinhamento
+usa PCM e métricas positivas. Não aceita apenas `ok:true`. Código do gate
+alinhado à entrega nativa; execução real Windows/DLL permanece não realizada.
 Métricas validadas são condições necessárias; só a execução real da DLL/CTest
 no Windows comprova o teste nativo. A confirmação final do shape Backend deve
 acompanhar integração; nenhuma fixture Python é prova de DSP real.

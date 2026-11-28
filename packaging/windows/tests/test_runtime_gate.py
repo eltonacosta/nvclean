@@ -26,15 +26,20 @@ class RuntimeGate(unittest.TestCase):
         self.dll.write_bytes(b'EXAMPLE synthetic DLL bytes, not executable')
 
     def report(self):
-        return dict(report_version=1,kind='rnnoise-real-offline',ok=True,engine_version='EXAMPLE',audio_captured=False,
+        report = dict(report_version=1,kind='rnnoise-real-offline',ok=True,engine_version='EXAMPLE',audio_captured=False,
+                    hash_encoding='SHA256 of IEEE754 float32 little-endian bytes (fixtures); raw DLL file bytes (DLL)',
                     dll=dict(loaded=True,path=str(self.dll.resolve()),sha256=hashlib.sha256(self.dll.read_bytes()).hexdigest(),
                              abi='cdecl',model='builtin-default',exports=['rnnoise_get_frame_size','rnnoise_create','rnnoise_process_frame','rnnoise_destroy']),
                     processing=dict(rate_hz=48000,frame_samples=480,channels=[1,2],dry_delay_samples=960),
                     alignment=dict(measured=True,delay_samples=960,correlation=0.8,search_max_samples=1920),
-                    tests=[dict(name=name,passed=True,samples=4800,channels=2 if 'stereo' in name else 1,
+                    tests=[dict(name=name,passed=True,samples=38400 if name=='alignment-real' else 15360,
+                                channels=2 if 'stereo' in name else 1,output_channels=1 if name=='alignment-real' else 2,
                                 input_sha256='1'*64,output_sha256='2'*64,finite=True,max_abs_error=0.0,
-                                peak=0.2,rms=0.1,detail='EXAMPLE synthetic assertion, not native evidence')
+                                peak=0.2,rms=0.1,detail='EXAMPLE synthetic assertion, not native evidence',reference_sha256='3'*64,tolerance=1e-6)
                            for name in ('alignment-real','bypass-mono-replica','bypass-stereo','wet-scale-mono','wet-scale-stereo')])
+        for key in ('max_abs_error','reference_sha256','tolerance'):
+            del report['tests'][0][key]
+        return report
 
     def test_selftest_rejects_boolean_only_report(self):
         with self.assertRaises(ValueError):
@@ -92,6 +97,14 @@ class RuntimeGate(unittest.TestCase):
         report['dll']['path'] = str(other)
         with self.assertRaises(ValueError):
             gate.validate_self_test(report,self.stage)
+
+    def test_exact_native_reference_tolerances_and_energy(self):
+        for key,value in [('max_abs_error',1.0001e-6),('tolerance',1e-3),('reference_sha256','invalid'),
+                          ('peak',1.01),('rms',0),('rms',1e-8),('samples',1),('output_channels',1)]:
+            report = self.report()
+            report['tests'][1][key] = value
+            with self.subTest(key=key,value=value), self.assertRaises(ValueError):
+                gate.validate_self_test(report,self.stage)
         report = self.report()
         self.dll.write_bytes(b'EXAMPLE tampered bytes')
         with self.assertRaises(ValueError):

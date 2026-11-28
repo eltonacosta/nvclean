@@ -60,14 +60,16 @@ def number(value, minimum, maximum):
 
 
 def sha256_value(value):
-    if not isinstance(value, str) or re.fullmatch(r'[0-9a-fA-F]{64}', value) is None:
+    if not isinstance(value, str) or re.fullmatch(r'[0-9a-f]{64}', value) is None:
         raise ValueError('Invalid SHA256 metric')
 
 
 def validate_self_test(report, stage):
-    # Proposed Backend report v1; confirm exact native implementation/fixtures
-    # before closing D02. Synthetic Python reports are negative gate probes only.
-    fields(report, 'report_version kind ok engine_version audio_captured dll processing tests alignment')
+    # Backend 41ffc42 report v1. Synthetic Python reports are negative gate
+    # probes only, never proof that native DSP ran on this host.
+    fields(report, 'report_version kind ok engine_version audio_captured hash_encoding dll processing tests alignment')
+    if report['hash_encoding'] != 'SHA256 of IEEE754 float32 little-endian bytes (fixtures); raw DLL file bytes (DLL)':
+        raise ValueError('Unexpected native fixture hash encoding')
     if type(report['report_version']) is not int or report['report_version'] != 1 or report['kind'] != 'rnnoise-real-offline':
         raise ValueError('Unknown native self-test version/kind')
     if report['ok'] is not True or report['audio_captured'] is not False:
@@ -83,11 +85,11 @@ def validate_self_test(report, stage):
     if not isinstance(dll['path'], str) or not Path(dll['path']).is_absolute():
         raise ValueError('DLL path must be absolute')
     actual = Path(dll['path']).resolve(strict=True)
-    if actual != expected or actual.is_symlink() or (stage / 'native/rnnoise.dll').is_symlink():
+    if not actual.samefile(expected) or (stage / 'native/rnnoise.dll').is_symlink():
         raise ValueError('Report DLL is not the exact staged RNNoise DLL')
     with expected.open('rb') as stream:
         expected_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
-    if dll['sha256'].lower() != expected_hash:
+    if dll['sha256'] != expected_hash:
         raise ValueError('Reported DLL hash differs from staged bytes')
     exports = ['rnnoise_get_frame_size','rnnoise_create','rnnoise_process_frame','rnnoise_destroy']
     if not isinstance(dll['exports'], list) or len(dll['exports']) != 4 or set(dll['exports']) != set(exports):
@@ -106,31 +108,43 @@ def validate_self_test(report, stage):
     delay = alignment['delay_samples']
     if type(delay) is not int or not 0 <= delay <= 1920 or type(processing['dry_delay_samples']) is not int or processing['dry_delay_samples'] != delay:
         raise ValueError('Inconsistent measured dry delay')
-    number(alignment['correlation'], 0.45, 1)
+    number(alignment['correlation'], 0.45, 1.0000001)
     required_tests = {'alignment-real','bypass-mono-replica','bypass-stereo','wet-scale-mono','wet-scale-stereo'}
     tests = report['tests']
     if not isinstance(tests, list) or len(tests) != len(required_tests):
         raise ValueError('Missing/extra native DSP fixtures')
     names = set()
     for test in tests:
-        fields(test, 'name passed samples channels input_sha256 output_sha256 finite max_abs_error peak rms detail')
+        if not isinstance(test, dict):
+            raise ValueError('Native fixture must be an object')
+        base = 'name passed samples channels output_channels input_sha256 output_sha256 finite peak rms detail'
+        fields(test, base if test.get('name') == 'alignment-real' else base + ' reference_sha256 max_abs_error tolerance')
         if not isinstance(test['name'], str) or test['name'] not in required_tests or test['name'] in names:
             raise ValueError('Missing/duplicate native test name')
         names.add(test['name'])
         if test['passed'] is not True or test['finite'] is not True:
             raise ValueError('Native DSP assertion failed')
-        if type(test['samples']) is not int or not 1 <= test['samples'] <= 2**53-1:
-            raise ValueError('Native fixture did not process any samples')
-        if type(test['channels']) is not int or test['channels'] not in (1,2):
-            raise ValueError('Invalid native fixture channels')
-        if test['name'].endswith('stereo') and test['channels'] != 2:
-            raise ValueError('Stereo fixture missing stereo channels')
-        if test['name'] == 'wet-scale-mono' and test['channels'] != 1:
-            raise ValueError('Mono fixture missing mono channel')
+        alignment_test = test['name'] == 'alignment-real'
+        if type(test['samples']) is not int or test['samples'] != (38400 if alignment_test else 15360):
+            raise ValueError('Wrong native fixture sample count')
+        if type(test['channels']) is not int or test['channels'] != (2 if test['name'].endswith('stereo') else 1):
+            raise ValueError('Wrong native input channel count')
+        if type(test['output_channels']) is not int or test['output_channels'] != (1 if alignment_test else 2):
+            raise ValueError('Wrong native output channel count')
         sha256_value(test['input_sha256'])
         sha256_value(test['output_sha256'])
-        for name in ('max_abs_error','peak','rms'):
+        for name in ('peak','rms'):
             number(test[name], 0, sys.float_info.max)
+            if test[name] <= 0:
+                raise ValueError('Native fixture output is silent')
+        if not alignment_test:
+            sha256_value(test['reference_sha256'])
+            if test['reference_sha256'] != test['reference_sha256'].lower():
+                raise ValueError('Reference digest must be lowercase')
+            number(test['max_abs_error'], 0, 1e-6)
+            number(test['tolerance'], 1e-6, 1e-6)
+            if test['peak'] > 1 or test['rms'] <= 1e-7:
+                raise ValueError('Native scale/bypass fixture normalized range or energy invalid')
         if test['rms'] > test['peak'] + 1e-12:
             raise ValueError('Inconsistent native peak/RMS')
         if not isinstance(test['detail'], str) or not test['detail'].strip():
