@@ -109,6 +109,21 @@ class ArchiveSafety(unittest.TestCase):
         self.assertNotIn("tags:", workflow)
         self.assertNotIn("gh release", workflow)
 
+    def test_model_distribution_is_default_off_for_every_upload(self):
+        workflow = (PACKAGING.parents[1] / ".github/workflows/windows.yml").read_text()
+        # Fail if any new upload-artifact step escapes the default-off guard.
+        steps = workflow.split('      - ')
+        uploads = [step for step in steps if 'uses: actions/upload-artifact@' in step]
+        self.assertEqual(len(uploads), 1)
+        for step in uploads:
+            self.assertIn("if: ${{ success() && vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED == 'true' }}", step)
+            self.assertIn('dist/nvclean-1.3.0-windows-x64-source.zip', step)
+        self.assertIn("always() && vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED != 'true'", workflow)
+        self.assertIn('gate de licenciamento', workflow)
+        self.assertIn('GITHUB_STEP_SUMMARY', workflow)
+        self.assertNotIn('uses: actions/cache@', workflow)
+        self.assertNotIn('gh release', workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

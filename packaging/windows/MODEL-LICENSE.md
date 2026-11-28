@@ -43,3 +43,11 @@ adequada. Outra opção exige decisão de arquitetura: selecionar modelo com
 termos inequívocos e repetir build/ABI/DSP/qualidade; não trocar silenciosamente
 v0.2 por v0.1.1 nem presumir compatibilidade. Nenhum envio externo é autorizado
 por este documento ou pelo workflow artifact-only.
+
+O workflow Windows bloqueia upload por padrão: requer variável de repositório
+`NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED == 'true'` e build/testes bem-sucedidos.
+Não definir/habilitar a variável sem esclarecimento de licença documentado e
+autorização aplicável. Sem ela, binário/fontes/modelo ficam só no runner
+temporário, com aviso no resumo e sem artifacts, anexos, logs ou caches com
+conteúdo do modelo. Este gate não altera publicação Linux nem concede aprovação
+de código/áudio, assinatura ou autorização geral para publicar.

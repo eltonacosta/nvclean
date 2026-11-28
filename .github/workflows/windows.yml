@@ -56,7 +56,16 @@ jobs:
       - name: Install, check and uninstall only the temporary app
         shell: pwsh
         run: ./packaging/windows/smoke-test.ps1 -Version 1.3.0
-      - name: Store installer and exact corresponding source (no Release)
+      - name: 'Binário/fontes com modelo não disponibilizados: gate de licenciamento'
+        if: ${{ always() && vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED != 'true' }}
+        shell: pwsh
+        run: |
+          '## Distribuição Windows bloqueada por licenciamento' >> $env:GITHUB_STEP_SUMMARY
+          'Binário e fontes com modelo NÃO disponibilizados. Build/testes não autorizam distribuir os pesos RNNoise. Arquivos permanecem somente no runner temporário; nenhum upload alternativo é permitido.' >> $env:GITHUB_STEP_SUMMARY
+      - name: Store installer and exact source ONLY after licensing clearance (no Release)
+        # Default-off, including push/PR/manual runs. Only repository governance
+        # may enable after documented license clearance and applicable approval.
+        if: ${{ success() && vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nvclean-1.3.0-windows-x64-unsigned
