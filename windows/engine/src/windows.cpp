@@ -87,7 +87,7 @@ std::vector<Device> enumerate(){
                 PropVariantClear(&v);
             }
             // No fabricated format for inaccessible metadata; omit unusable entries.
-            if(d.channels&&d.mix_rate&&!d.id.empty()&&d.id.size()<=4096)result.push_back(std::move(d));
+            if(d.channels&&d.mix_rate&&!d.id.empty()&&unicode_length(d.id)<=4096)result.push_back(std::move(d));
         }
     }
     classify_devices(result);return result;

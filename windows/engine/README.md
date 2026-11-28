@@ -20,7 +20,7 @@ cmake --build build/windows/engine --target nvclean-engine nvclean-core-tests nv
 ctest --test-dir build/windows/engine --output-on-failure
 ```
 
-`RNNOISE_ROOT/bin/rnnoise.dll` é copiada para `<exe>/native/rnnoise.dll`.
+`RNNOISE_ROOT/native/rnnoise.dll` é copiada para `<exe>/native/rnnoise.dll`.
 DLLs transitivas devem ser auditadas/copied pelo empacotador nesse mesmo diretório.
 Sem RNNOISE_ROOT, o motor compila sem DLL mas self-test/start falham explicitamente.
 O build não obtém código/modelos pela rede. Header json usado na checagem local:
@@ -50,7 +50,7 @@ codifica 960 como se estivesse medido; snapshot inicial informa 0 (ainda não me
 Não há modelo externo nem caminho DLL fornecido por request.
 
 Worker COM único possui captura/render WASAPI shared float32/48k, conversão Windows,
-clocks ajustados pelo render, FIFOs fixas, prioridade MMCSS opcional, estados DSP
+clocks ajustados por thread de controle MTA sem MMCSS, FIFOs fixas, prioridade MMCSS opcional, estados DSP
 independentes por canal e rampa480. Bypass continua avançando RNNoise. Underflow
 preenche silêncio, overflow limpa pipeline/queues junto e reinicia em silêncio.
 Perda do cabo encerra captura também; IDs nunca são substituídos por padrão.
@@ -61,6 +61,18 @@ por linha, com cancelamento de WriteFile. Falha de stdout cancela áudio e encer
 sem alegar entrega de resposta parcial. Erro de resposta >65536 vira E_INTERNAL
 com mesmo id e snapshot completo, nunca enumeração truncada. IDs repetidos/JSON
 irrecuperável encerram com2. EOF cancela worker sem esperar JSON/flush.
+EOF+shutdown pendente observa conclusão de cleanup sem enfileirar ACK a worker
+encerrado. Falhas terminais têm latch confiável independente da fila de métricas;
+dispatcher drena entre requests e ignora relatos antigos por sequence.
+IO usa handle duplicado da própria thread (sem OpenThread) e conclusão por evento;
+cancelamento tem prazo absoluto500ms. Se OS/COM não concluir, encerra somente o
+próprio processo com falha: não promete cleanup/flush completo nem libera COM em voo.
+
+Clock: GetService/Release continuam no worker, ponteiro emprestado apenas à thread
+MTA controle enquanto viva; nunca AddRef/Release no controle. Nominal/reset têm
+handshake500ms fora MMCSS/packet loop; stop para streams antes de join500ms. Alvos
+coalescidos/geração/serial/applied+HRESULT atômicos, slew pelo tempo real de sucesso.
+Somente controle chama SetSampleRate; timeout fatal mantém owner vivo até exit.
 
 Só motor grava `%LOCALAPPDATA%/nvclean/config.json`, sem ON persistido. Escrita
 tmp+flush+replace; original inválido preservado e não sobrescrito. Sem daemon,

@@ -34,7 +34,7 @@ class ReportGateTests(unittest.TestCase):
                 bad = copy.deepcopy(report)
                 bad[path[0]][path[1]] = value
                 negatives.append(bad)
-            for change in ('omit', 'fail', 'nan', 'wrong_scale', 'no_hash', 'silent'):
+            for change in ('omit', 'fail', 'nan', 'wrong_scale', 'no_hash', 'silent', 'tiny_rms'):
                 bad = copy.deepcopy(report)
                 if change == 'omit':
                     bad['tests'].pop()
@@ -46,6 +46,8 @@ class ReportGateTests(unittest.TestCase):
                     bad['tests'][1]['max_abs_error'] = .1
                 elif change == 'silent':
                     bad['tests'][1]['rms'] = 0
+                elif change == 'tiny_rms':
+                    bad['tests'][1]['rms'] = 1e-8
                 else:
                     del bad['tests'][1]['reference_sha256']
                 negatives.append(bad)

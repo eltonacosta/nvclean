@@ -12,6 +12,26 @@
 namespace nv {
 namespace {
 std::atomic<bool> interrupted{false};
+[[noreturn]]void fatal_own_process(){TerminateProcess(GetCurrentProcess(),1);std::abort();}
+class IoThread {
+    Handle ready_{CreateEventW(nullptr,TRUE,FALSE,nullptr)},done_{CreateEventW(nullptr,TRUE,FALSE,nullptr)},thread_;
+public:
+    IoThread(){if(!ready_.get()||!done_.get())throw Error("E_INTERNAL","Cannot create IO completion events");}
+    void enter(){
+        HANDLE duplicate=nullptr;
+        if(!DuplicateHandle(GetCurrentProcess(),GetCurrentThread(),GetCurrentProcess(),&duplicate,THREAD_TERMINATE|SYNCHRONIZE,FALSE,0))fatal_own_process();
+        thread_.reset(duplicate);SetEvent(ready_.get());
+    }
+    void finish(){SetEvent(done_.get());}
+    bool wait(unsigned ms)const{return WaitForSingleObject(done_.get(),ms)==WAIT_OBJECT_0;}
+    void cancel(){
+        if(WaitForSingleObject(ready_.get(),0)==WAIT_OBJECT_0)CancelSynchronousIo(thread_.get());
+    }
+    void finish_bounded(unsigned ms){
+        bounded_cancel([]{return GetTickCount64();},[&](unsigned n){return wait(n);},[&]{cancel();},[]{fatal_own_process();},ms);
+    }
+};
+struct IoCompletion{IoThread&ticket;~IoCompletion(){ticket.finish();}};
 BOOL WINAPI control_handler(DWORD type){
     if(type==CTRL_C_EVENT||type==CTRL_BREAK_EVENT||type==CTRL_CLOSE_EVENT){interrupted.store(true);return TRUE;}return FALSE;
 }
@@ -50,21 +70,19 @@ class Output {
     std::atomic<ULONGLONG> deadline_{0};
     std::atomic<bool> watching_{true};
     AudioWorker&audio_;
-    std::atomic<DWORD> thread_id_{0};std::thread thread_,watchdog_;
+    IoThread ticket_;std::thread thread_,watchdog_;
     void watch(){
-        while(!thread_id_)Sleep(1);
-        Handle h(OpenThread(THREAD_TERMINATE|SYNCHRONIZE,FALSE,thread_id_));
         while(watching_){
             auto deadline=deadline_.load();
             if(deadline&&GetTickCount64()>=deadline){
                 failed_=true;abort_=true;audio_.request_shutdown();space_.notify_all();
-                if(h.get())CancelSynchronousIo(h.get());
+                ticket_.cancel();
             }
             Sleep(2);
         }
     }
     void run(){
-        thread_id_=GetCurrentThreadId();
+        ticket_.enter();IoCompletion completed{ticket_};
         HANDLE out=GetStdHandle(STD_OUTPUT_HANDLE);
         for(;!abort_;){
             std::string line;
@@ -97,12 +115,7 @@ public:
         if(!thread_.joinable())return;
         {std::lock_guard<std::mutex> lock(mutex_);closing_=true;ready_.notify_all();}
         // A broken/unread stdout must not keep capture/process alive forever.
-        while(!thread_id_)Sleep(1);
-        Handle h(OpenThread(THREAD_TERMINATE|SYNCHRONIZE,FALSE,thread_id_));
-        if(h.get()&&WaitForSingleObject(h.get(),1000)==WAIT_TIMEOUT){
-            abort_=true;
-            while(WaitForSingleObject(h.get(),10)==WAIT_TIMEOUT)CancelSynchronousIo(h.get());
-        }
+        if(!ticket_.wait(1000)){abort_=true;failed_=true;audio_.request_shutdown();ready_.notify_all();ticket_.finish_bounded(500);}
         thread_.join();
         watching_=false;if(watchdog_.joinable())watchdog_.join();
     }
@@ -112,9 +125,9 @@ class Input {
     std::deque<std::string> lines_;
     std::atomic<bool> done_{false},fatal_{false},closing_{false};
     AudioWorker& audio_;
-    std::atomic<DWORD> thread_id_{0};std::thread thread_;
+    IoThread ticket_;std::thread thread_;
     void run(){
-        thread_id_=GetCurrentThreadId();
+        ticket_.enter();IoCompletion completed{ticket_};
         std::string line;line.reserve(65536);
         HANDLE in=GetStdHandle(STD_INPUT_HANDLE);std::array<char,4096> chunk;
         while(!closing_){
@@ -138,9 +151,7 @@ public:
     bool done()const{return done_;}bool fatal()const{return fatal_;}
     void close(){
         if(!thread_.joinable())return;
-        closing_=true;space_.notify_all();while(!thread_id_)Sleep(1);
-        Handle h(OpenThread(THREAD_TERMINATE|SYNCHRONIZE,FALSE,thread_id_));
-        if(h.get())while(WaitForSingleObject(h.get(),10)==WAIT_TIMEOUT)CancelSynchronousIo(h.get());
+        closing_=true;space_.notify_all();ticket_.finish_bounded(500);
         thread_.join();
     }
 };
@@ -148,7 +159,7 @@ class Controller {
     AudioWorker& worker_;Output& out_;ConfigFile* config_;
     State state_;
     bool started_=false;
-    std::uint64_t serial_=0,seq_=0;
+    std::uint64_t serial_=0,seq_=0,last_report_=0;
     std::uint64_t underrun_base_=0,overrun_base_=0,discontinuity_base_=0;
     json published_;
     unsigned retry_=0;
@@ -162,6 +173,8 @@ class Controller {
         out_.send({{"v",1},{"event","state"},{"seq",++seq_},{"state",state_.value()}},true);
     }
     void apply(const Telemetry&t){
+        if(t.sequence<=last_report_)return;
+        last_report_=t.sequence;
         if(t.mmcss_unavailable)warning(state_,"W_MMCSS_UNAVAILABLE","MMCSS Audio priority was unavailable; normal scheduling remains in use");
         state_.available=state_.source_connected=state_.output_connected=t.running;
         state_.queued_ms=t.running?t.queued_ms:0;state_.ppm=t.running?t.ppm:0;
@@ -182,7 +195,7 @@ class Controller {
     Telemetry command(Operation operation,const std::string&mic={},const std::string&output={},double mix=0){
         AudioCommand c;c.serial=++serial_;c.operation=operation;c.mix=mix;
         auto m=wide(mic),o=wide(output);
-        if(m.size()>4096||o.size()>4096)throw Error("E_INVALID_ARGUMENT","Device ID exceeds UTF-16 limit");
+        if(unicode_length(mic)>4096||unicode_length(output)>4096||m.size()>8192||o.size()>8192)throw Error("E_INVALID_ARGUMENT","Device ID exceeds4096 Unicode scalars");
         std::copy(m.begin(),m.end(),c.mic.begin());std::copy(o.begin(),o.end(),c.output.begin());
         if(operation==Operation::start){
             // Metric totals belong to the logical session, not COM reconnections.
@@ -192,6 +205,11 @@ class Controller {
         auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(4);
         Telemetry t;
         while(std::chrono::steady_clock::now()<deadline&&!interrupted){
+            if(worker_.cancellation_requested()){
+                if(!worker_.wait_stopped(1500))throw Error("E_TIMEOUT","Worker cleanup exceeded shutdown deadline");
+                if(operation==Operation::stop)return Telemetry{};
+                throw Error("E_NOT_RUNNING","Audio cancelled by EOF/shutdown");
+            }
             while(worker_.poll(t)){
                 if(t.ack&&t.serial==c.serial){
                     if(operation==Operation::start&&t.running){state_.mic_id=mic;state_.output_id=output;}
@@ -208,7 +226,7 @@ class Controller {
     void stop(){
         scheduled_=false;retry_=0;
         state_.phase="stopping";state_.effect_requested=false;state_.intensity=0;
-        if(started_||state_.available)command(Operation::stop);
+        complete_stop(worker_,started_||state_.available,[&]{command(Operation::stop);});
         started_=false;
         state_.phase="idle";state_.available=state_.source_connected=state_.output_connected=false;
         state_.effect_requested=false;state_.intensity=0;state_.error=nullptr;state_.queued_ms=state_.ppm=0;publish();
@@ -220,6 +238,11 @@ public:
     const State&state()const{return state_;}
     void tick(){
         Telemetry t;while(worker_.poll(t))if(!t.ack)apply(t);
+        if(worker_.cancellation_requested()){
+            scheduled_=false;state_.available=state_.source_connected=state_.output_connected=false;
+            if(state_.phase=="running")state_.phase="stopping";
+            publish();return;
+        }
         if(scheduled_&&std::chrono::steady_clock::now()>=retry_at_){scheduled_=false;
             try{command(Operation::start,state_.mic_id,state_.output_id,state_.intensity);}catch(const Error&){/* apply scheduled the next bounded retry */}
         }
@@ -278,6 +301,7 @@ int serve(){
     Input input(audio);std::set<std::int64_t> ids;int exit=0;bool shutdown=false;
     try{
         while(!interrupted&&!shutdown&&!output.failed()){
+            controller.tick(); // Critical failures must win even under continuous requests.
             std::string line;
             if(input.pop(line)){
                 std::int64_t id;

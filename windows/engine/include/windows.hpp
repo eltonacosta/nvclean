@@ -2,6 +2,7 @@
 #pragma once
 #include "core.hpp"
 #include "dsp.hpp"
+#include "lifecycle.hpp"
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -66,11 +67,12 @@ public:
 enum class Operation {start,stop,mix,shutdown};
 struct AudioCommand {
     std::uint64_t serial=0; Operation operation=Operation::stop;
-    std::array<wchar_t,4097> mic{},output{};
+    std::array<wchar_t,8193> mic{},output{}; // 4096 Unicode scalars may need8192 UTF16 units.
     double mix=0;
 };
-enum class Fault {none,disconnected,access,busy,format,clock,dll,dll_invalid,abi,stall,internal,mutex_busy};
+enum class Fault {none,disconnected,access,busy,format,clock,dll,dll_invalid,abi,stall,timeout,internal,mutex_busy};
 struct Telemetry {
+    std::uint64_t sequence=0;
     std::uint64_t serial=0,underruns=0,overruns=0,discontinuities=0;
     bool running=false,ack=false;
     bool mmcss_unavailable=false;
@@ -82,15 +84,17 @@ struct Telemetry {
 Error telemetry_error(const Telemetry&);
 class AudioWorker {
     Spsc<AudioCommand,16> commands_;
-    Spsc<Telemetry,32> reports_;
-    Handle wake_,quit_;
+    Reports<Telemetry> reports_;
+    Handle wake_,quit_,stopped_;
     std::thread thread_;
     void run()noexcept;
 public:
     AudioWorker();~AudioWorker();
     bool submit(const AudioCommand&);
-    bool poll(Telemetry&t){return reports_.pop(t);}
+    bool poll(Telemetry&t){return reports_.poll(t);}
     void request_shutdown(){SetEvent(quit_.get());}
+    bool cancellation_requested()const{return WaitForSingleObject(quit_.get(),0)==WAIT_OBJECT_0;}
+    bool wait_stopped(unsigned ms)const{return WaitForSingleObject(stopped_.get(),ms)==WAIT_OBJECT_0;}
     void shutdown();
 };
 std::wstring user_mutex_name();

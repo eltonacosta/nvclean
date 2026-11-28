@@ -56,7 +56,7 @@ def validate(report, dll_path):
         require(test.get("channels") == (2 if name.endswith("stereo") else 1), "fixture channels mismatch:" + name)
         require(test.get("output_channels") == (1 if name == "alignment-real" else 2), "output channel count mismatch:" + name)
         require(digest(test.get("input_sha256")) and digest(test.get("output_sha256")), "fixture input/output hashes required:" + name)
-        require(number(test.get("peak")) and number(test.get("rms")) and test["peak"] > 0 and test["rms"] > 0, "nonzero finite output measures required:" + name)
+        require(number(test.get("peak")) and number(test.get("rms")) and test["peak"] > 0 and test["rms"] > (0 if name == "alignment-real" else 1e-7), "nonzero finite output measures required:" + name)
         require(isinstance(test.get("detail"), str) and bool(test["detail"]), "fixture detail required:" + name)
         if name != "alignment-real":
             require(digest(test.get("reference_sha256")), "independent reference hash required:" + name)

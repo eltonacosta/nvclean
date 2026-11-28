@@ -106,3 +106,46 @@ passou sem warnings, incluindo CNG/bcrypt e self_test.cpp. SHA256 atual EXE
 (substitui hash anterior). Import adicional bcrypt.dll/System32.
 Self-test real DLL, hash CNG e teste vetor conhecido SHA256 Windows foram apenas
 compilados, **não executados**. Nenhum áudio/Windows real autorizado ou usado.
+
+## Adendo: revisão D01/D02/D03/D04/R01 + QA04
+
+- D01: completion event do worker separado de ACK; `complete_stop` reconhece
+  cancelamento/EOF e espera cleanup limitado, sem enviar stop a worker morto.
+  shutdown pendente pode responder idle pelo pipe saudável. Worker shutdown tem
+  limite1500ms; vencido, termina somente próprio processo com falha.
+- D02: métricas expendáveis separadas de ACK/fault crítico; terminal latch imutável
+  com publicação release/acquire sobrevive filas cheias. Serial sequence impede
+  métricas running antigas de sobrescrever erro. Drain entre todos requests,
+  não apenas quando stdin vazio. Fila crítica saturada cancela áudio/falha terminal,
+  não anuncia disponibilidade velha. Nenhum JSON/mutex no produtor de áudio.
+- R01: removido OpenThread. Thread IO duplica seu próprio HANDLE, conclusão por
+  evento. CancelSynchronousIo com deadline absoluto500ms, nunca join sem término
+  confirmado; duplicação/cancelamento irrecuperável termina próprio processo.
+  Não TerminateThread, não detach/release COM em voo, não mata processo alheio.
+- D03: produtor/consumidor alinhados em RNNOISE_ROOT/native/rnnoise.dll. Teste real
+  de configure+cross-build com arquivo **fictício não executável** nesse caminho
+  conferiu cópia byte-idêntica no output/native. Não representa DLL real validada.
+- D04: contrato4ec5ee27 lido. Todas SetSampleRate na thread controle MTA sem MMCSS;
+  GetService/Release permanecem no owner. Nominal/reset500ms fora MMCSS/packet,
+  stop streams antes join500ms, lifetime serviço até join. Canal atômico limitado
+  serial/generation/requested/applied/HRESULT, limites/slew no controle pelo tempo
+  real entre sucessos. Falha latched/wake, heartbeat timeout, sem aguardar no áudio.
+  COM travado→fatal próprio processo mantendo referências, não cleanup inventado.
+- QA04:4096 é limite de **Unicode scalars**, não bytes/UTF16 units. Parser/config/
+  enumeração/comando auditados; buffers8193wchar acomodam4096emoji, sem truncar ID.
+  UTF8/surrogate/overlong inválidos rejeitados. Wire continua65536bytes.
+- Gate selftest: RMS normalizado agora>1e-7 também no validador/negativo1e-8.
+
+Comandos de rebuild native/cross e CTest acima repetidos após correções.
+Resultado atual: **CTest2/2 passou**, core216118assertions + lifecycle fake
+(EOF+shutdown ativo/idempotente; filas métricas32/crítica64 cheias+falha terminal+
+10000status sem estado velho; falha handle/cancelamento por injeção/deadline;
+clock thread IDs/init/uninit/nominal/reset/slow-call/generation/COMfail/slew).
+Não são testes de Controller Win32/COM real: políticas/classes de produção são
+injetadas em fakes portáveis, e teste stdio Windows segue não executado.
+Python validador2/2 passou com negativo RMS adicional. Cross-build todos targets
+Windows x64 passou sem warnings; SHA256 EXE atual
+`8efcd8ccf52df0a46a00373da18d96439566833f5b89597b85c61a781b7c6163`.
+Últimos logs nos mesmos arquivos native-test.log/cross-build.log no diretório próprio.
+Não executei Windows, pipe saturado Win32 real, cancelamento OS real, COM real,
+DLL RNNoise real, áudio real ou instalador; revisão independente ainda necessária.

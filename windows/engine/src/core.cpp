@@ -7,6 +7,21 @@
 #include <cstdio>
 
 namespace nv {
+std::size_t unicode_length(const std::string&s){
+    std::size_t count=0;
+    for(std::size_t i=0;i<s.size();++count){
+        auto a=static_cast<unsigned char>(s[i++]);unsigned n=0;std::uint32_t value=0,minimum=0;
+        if(a<0x80){continue;}
+        if(a>=0xC2&&a<=0xDF){n=1;value=a&31;minimum=0x80;}
+        else if(a>=0xE0&&a<=0xEF){n=2;value=a&15;minimum=0x800;}
+        else if(a>=0xF0&&a<=0xF4){n=3;value=a&7;minimum=0x10000;}
+        else throw Error("E_INVALID_ARGUMENT","Invalid UTF-8 scalar");
+        if(i+n>s.size())throw Error("E_INVALID_ARGUMENT","Truncated UTF-8 scalar");
+        while(n--){auto b=static_cast<unsigned char>(s[i++]);if((b&0xC0)!=0x80)throw Error("E_INVALID_ARGUMENT","Invalid UTF-8 continuation");value=(value<<6)|(b&63);}
+        if(value<minimum||value>0x10FFFF||(value>=0xD800&&value<=0xDFFF))throw Error("E_INVALID_ARGUMENT","Invalid Unicode scalar");
+    }
+    return count;
+}
 json Error::value() const {
     char hex[11]{};std::snprintf(hex,sizeof(hex),"0x%08X",static_cast<unsigned>(static_cast<std::uint32_t>(hr)));
     std::string message=what();
@@ -70,7 +85,7 @@ Request parse_request(const std::string& line) {
         } else {
             if(!r.params[k].is_string()) throw Error("E_INVALID_ARGUMENT","Device ID must be a string");
             auto s=r.params[k].get<std::string>();
-            if(s.empty()||s.size()>4096||s.find('\0')!=std::string::npos) throw Error("E_INVALID_ARGUMENT","Invalid device ID");
+            if(s.empty()||unicode_length(s)>4096||s.find('\0')!=std::string::npos) throw Error("E_INVALID_ARGUMENT","Invalid device ID");
         }
     }
     return r;

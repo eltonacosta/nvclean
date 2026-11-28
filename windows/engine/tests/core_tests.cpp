@@ -118,6 +118,22 @@ void config(){
     {std::ifstream file(path/"config.json",std::ios::binary);std::string s((std::istreambuf_iterator<char>(file)),{});expect(parse_config(s).last_positive==.6,"isolated fixture read");}
     std::filesystem::remove(path/"config.json");std::filesystem::remove(path);
 }
+void unicode_ids(){
+    using namespace nv;std::string emoji="\xF0\x9F\x8E\xA4";
+    auto check_id=[&](std::string id,bool valid){
+        auto line=json{{"v",1},{"id",1},{"method","mic"},{"params",{{"id",id}}}}.dump();
+        auto config=json{{"schema_version",1},{"mic_id",id},{"output_id",nullptr},{"last_positive_intensity",1}}.dump();
+        if(valid){expect(parse_request(line).params["id"]==id,"Unicode scalar ID preserved");expect(parse_config(config).mic_id==id,"config same Unicode limit");}
+        else{error([&]{parse_request(line);},"E_INVALID_ARGUMENT");error([&]{parse_config(config);},"E_CONFIG_INVALID");}
+    };
+    check_id(std::string(4096,'a'),true);check_id(std::string(4097,'a'),false);
+    std::string many;for(unsigned i=0;i<4096;++i)many+=emoji;
+    check_id(many,true);check_id(many+emoji,false);
+    check_id(std::string(2048,'a')+many.substr(0,2048*4),true);
+    error([&]{unicode_length("\xED\xA0\x80");},"E_INVALID_ARGUMENT");
+    error([&]{unicode_length("\xC0\xAF");},"E_INVALID_ARGUMENT");
+    error([&]{parse_request(R"({"v":1,"id":1,"method":"mic","params":{"id":"\ud800"}})");},"E_INVALID_ARGUMENT");
+}
 }
 int main(int argc,char**argv){
     if(argc==2&&std::string(argv[1])=="--fixtures"){
@@ -130,5 +146,5 @@ int main(int argc,char**argv){
         std::cout<<response_line(3,running.value(),running.value())<<'\n';
         return 0;
     }
-    try{protocol();domain();fifo();dsp();clocks();config();std::cout<<assertions<<" assertions passed; fake DSP != real DLL/audio validation\n";return 0;}catch(const std::exception&e){std::cerr<<"FAILED after "<<assertions<<": "<<e.what()<<'\n';return 1;}
+    try{protocol();domain();fifo();dsp();clocks();config();unicode_ids();std::cout<<assertions<<" assertions passed; fake DSP != real DLL/audio validation\n";return 0;}catch(const std::exception&e){std::cerr<<"FAILED after "<<assertions<<": "<<e.what()<<'\n';return 1;}
 }

@@ -22,6 +22,7 @@ struct Error : std::runtime_error {
 };
 struct Request { std::int64_t id; std::string method; json params; };
 json strict_json(const std::string& line);
+std::size_t unicode_length(const std::string& text);
 std::int64_t safe_id(const json& j);
 Request parse_request(const std::string& line);
 std::string response_line(std::int64_t id,const json&result,const json&snapshot);
