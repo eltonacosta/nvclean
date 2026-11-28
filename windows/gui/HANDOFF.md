@@ -3,7 +3,7 @@
 Implementação **local**, exclusiva de `windows/gui/**`, a partir de
 `67f4844964b46fe494b60bf731096ef5b3ab5dcc`. Branch `feat/windows-frontend`.
 Contrato lido: `windows/contracts` do clone do Arquiteto, commit
-`a14b9d2f5d8ef6a195a4122a3127b529c1bd5bf3`, mais esclarecimentos do Coordenador
+`f07ee905b7ced678000ee894dfbf574481cc2fdb`, mais esclarecimentos do Coordenador
 sobre idle e captura sem destino. Somente cliente/GUI foi alterado; nem contrato,
 motor, Linux ou packaging.
 
@@ -19,7 +19,7 @@ motor, Linux ou packaging.
 
 ## Evidência local
 
-- `python3 -B -m unittest discover -s windows/gui/tests -v`: 37 testes OK,
+- `python3 -B -m unittest discover -s windows/gui/tests -v`: 39 testes OK,
   inclusive prazo real de 3 s e encerramento forçado do fake travado sem threads leitor/writer restantes.
 - Cliente validou os 22 exemplos válidos independentes do contrato acima,
   associando IDs aos métodos correspondentes; não são sessão real/áudio.

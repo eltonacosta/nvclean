@@ -57,12 +57,12 @@ def exact(value, keys, message):
     require(type(value) is dict and set(value) == set(keys.split()), message)
 
 
-def text(value):
-    return type(value) is str and bool(value)
+def text(value, maximum=256):
+    return type(value) is str and 1 <= len(value) <= maximum
 
 
 def endpoint(value):
-    return text(value) and len(value) <= 4096
+    return text(value, 4096)
 
 
 def _pairs(pairs):
@@ -122,6 +122,7 @@ def validate_error(error):
     exact(error, "code message retryable hresult", "Erro do motor inválido.")
     require(all(text(error.get(k)) for k in ("code", "message")) and error["code"] in ERROR_CODES,
             "Erro sem código ou mensagem.")
+    require(text(error["message"], 128), "Mensagem de erro excede 128 caracteres.")
     require(type(error.get("retryable")) is bool, "Erro sem retryable.")
     require(error["hresult"] is None or (type(error["hresult"]) is str and
             re.fullmatch(r"0x[0-9A-F]{8}", error["hresult"])), "HRESULT inválido.")
@@ -157,7 +158,7 @@ def validate_state(state):
                 "Taxa do dispositivo inválida.")
     metrics = state.get("metrics")
     exact(metrics, "queued_ms underruns overruns discontinuities clock_adjust_ppm", "Métricas ausentes/inválidas.")
-    require(number(metrics.get("queued_ms")) and metrics["queued_ms"] >= 0 and
+    require(number(metrics.get("queued_ms")) and 0 <= metrics["queued_ms"] <= MAX_COUNTER and
             number(metrics.get("clock_adjust_ppm")) and -1000 <= metrics["clock_adjust_ppm"] <= 1000,
             "Métricas inválidas.")
     for key in ("underruns", "overruns", "discontinuities"):
@@ -165,11 +166,13 @@ def validate_state(state):
     require("error" in state, "Estado sem erro explícito.")
     if state["error"] is not None:
         validate_error(state["error"])
-    require(type(state.get("warnings")) is list, "Avisos inválidos.")
+    require(type(state.get("warnings")) is list and len(state["warnings"]) <= 6, "Avisos inválidos.")
+    warning_codes = set()
     for warning in state["warnings"]:
         exact(warning, "code message", "Aviso inválido.")
         require(text(warning["code"]) and warning["code"] in WARNING_CODES and
-                text(warning["message"]), "Aviso inválido.")
+                text(warning["message"], 128) and warning["code"] not in warning_codes, "Aviso inválido.")
+        warning_codes.add(warning["code"])
     require(state["enabled"] == (state["available"] and state["effect_requested"] and
                                 state["intensity"] > 0), "Estado ON inconsistente.")
     require(not state["available"] or (state["phase"] == "running" and

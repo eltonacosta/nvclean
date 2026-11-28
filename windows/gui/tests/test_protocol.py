@@ -42,6 +42,29 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaises(ProtocolError):
             validate_state(state(warnings=["NOT_TESTED"]))
 
+    def test_snapshot_limits_and_invariants(self):
+        invalid = [state(error=dict(error(), message="x" * 129)),
+                   state(warnings=[{"code": "NOT_TESTED", "message": "x" * 129}]),
+                   state(warnings=[{"code": "NOT_TESTED", "message": "x"}] * 7),
+                   state(effect_requested=True, intensity=1),
+                   state(phase="waiting_device", source_connected=True, output_connected=False),
+                   state(mic_id="x" * 4097),
+                   state(metrics=dict(state()["metrics"], queued_ms=2**53))]
+        for value in invalid:
+            with self.subTest(value=str(value)[:80]), self.assertRaises(ProtocolError):
+                validate_state(value)
+
+    def test_oversize_response_compact_error_remains_recoverable(self):
+        self.ready()
+        request_id, _ = self.rpc.request("devices")
+        method, message, _ = self.rpc.receive(line({"v": 1, "id": request_id, "ok": False,
+            "error": dict(error("E_INTERNAL"), message="Response exceeds 65536 UTF-8 bytes."),
+            "state": state()}))
+        self.assertEqual(method, "devices")
+        self.assertFalse(message["ok"])
+        self.assertTrue(self.rpc.ready)
+        self.assertFalse(self.rpc.pending)
+
     def test_optional_meter_is_validated_without_fake_indicator(self):
         request_id, _ = self.rpc.request("hello")
         hello = dict(HELLO, capabilities=dict(HELLO["capabilities"], events=["state", "meter"]))
