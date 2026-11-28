@@ -18,10 +18,7 @@ cd "$src"
 # Building only the library avoids training executables and their dependencies.
 make -j2 librnnoise.la
 make install-libLTLIBRARIES install-includeHEADERS
-mapfile -t dlls < <(find "$prefix/bin" -maxdepth 1 -iname '*rnnoise*.dll' -type f)
-[[ ${#dlls[@]} == 1 ]] || { echo 'Expected one RNNoise DLL' >&2; exit 1; }
-mkdir -p "$prefix/native"
-cp "${dlls[0]}" "$prefix/native/rnnoise.dll"
+bash "$root/packaging/windows/normalize-rnnoise.sh" "$prefix"
 objdump -p "$prefix/native/rnnoise.dll" > "$prefix/exports.txt"
 for name in rnnoise_get_frame_size rnnoise_create rnnoise_destroy rnnoise_process_frame; do
     grep -Eq "[[:space:]]$name$" "$prefix/exports.txt" || {

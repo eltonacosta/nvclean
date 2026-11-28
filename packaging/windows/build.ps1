@@ -73,9 +73,13 @@ try {
         "-DRNNOISE_ROOT=$Build/rnnoise", "-DNLOHMANN_JSON_INCLUDE_DIR=$Build/deps/include",
         "-DNVCLEAN_VERSION=$Version")
     Run $Cmake @('--build', "$Build/engine", '--parallel','2')
-    Run "$MsysRoot/ucrt64/bin/ctest.exe" @('--test-dir', "$Build/engine", '--output-on-failure', '--no-tests=error')
     $Engines = @(Get-ChildItem "$Build/engine" -Recurse -Filter 'nvclean-engine.exe' -File)
     if ($Engines.Count -ne 1) { throw 'Expected exactly one nvclean-engine.exe from CMake' }
+    # Populate the built consumer's native/ and transitive runtime BEFORE CTest
+    # invokes its real RNNoise fixture. CMake consumes RNNOISE_ROOT/native too.
+    Run $Python @("$PSScriptRoot/stage.py", '--engine-directory',$Engines[0].DirectoryName,
+        '--rnnoise-root',"$Build/rnnoise",'--msys',$MsysRoot)
+    Run "$MsysRoot/ucrt64/bin/ctest.exe" @('--test-dir', "$Build/engine", '--output-on-failure', '--no-tests=error')
     Run $VenvPython @('-m','PyInstaller','--noconfirm','--clean','--noupx','--onedir','--windowed',
         '--name','nvclean-app','--paths',"$Root/windows/gui", '--distpath',"$Build/frozen",
         '--workpath',"$Build/pyinstaller", '--specpath',"$Build", "$Root/windows/gui/main.py")

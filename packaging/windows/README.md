@@ -93,6 +93,13 @@ Staging em `build/windows/stage/`: EXEs, `_internal/` Python/TclTk,
 `native/rnnoise.dll`, dependências UCRT64, `licenses/` e `SOURCE/`. Dependências
 PE do motor também ficam ao lado do EXE se o loader as requer antes de `main`;
 apenas DLLs nativas UCRT64 auditadas, nunca MSYS ou cópia de System32.
+Contrato produtor/consumidor RNNoise: `RNNOISE_ROOT/native/rnnoise.dll`.
+O nome Libtool versionado em `bin/` é normalizado por `normalize-rnnoise.sh`;
+CMake deve consumir `native/`, não `bin/rnnoise.dll`. Antes de CTest, o build
+popula `<diretório-do-engine>/native/rnnoise.dll` e suas DLLs transitivas UCRT64
+via auditoria PE; a preparação não fica adiada para o staging final. O teste
+de diretórios executa normalização e consumo com DLL/imports explicitamente
+fictícios, não comprova loader/ABI Windows.
 `SOURCE` usa arquivos rastreados da árvore integrada e o manifesto de revisão;
 arquivos ignorados ou não adicionados ao Git não entram e entradas obrigatórias
 ausentes impedem o pacote. Distribuir instalador e fonte juntos (GPL §6), sem

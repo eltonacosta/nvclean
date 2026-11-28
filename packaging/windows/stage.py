@@ -48,11 +48,42 @@ def copy_closure(binary: Path, destination: Path, msys: Path, seen: set) -> None
         copy_closure(output, destination, msys, seen)
 
 
+def prepare_engine_runtime(prefix: Path, engine_directory: Path, msys: Path) -> Path:
+    """Producer/consumer contract: prefix/native to engine-runtime/native.
+
+    Called before CTest, not merely at final packaging. Native imports are
+    resolved now, so a runner PATH cannot hide a broken real-DLL fixture.
+    """
+    source = prefix / 'native/rnnoise.dll'
+    if not source.is_file():
+        raise ValueError('RNNOISE_ROOT/native/rnnoise.dll is missing')
+    engine = engine_directory / 'nvclean-engine.exe'
+    if not engine.is_file():
+        raise ValueError('Built engine missing before runtime preparation')
+    native = engine_directory / 'native'
+    native.mkdir(parents=True, exist_ok=True)
+    target = native / 'rnnoise.dll'
+    shutil.copy2(source, target)
+    seen = set()
+    copy_closure(engine, engine_directory, msys, seen)
+    copy_closure(target, native, msys, seen)
+    return target
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stage", required=True, type=Path)
+    parser.add_argument("--stage", type=Path)
+    parser.add_argument("--engine-directory", type=Path)
+    parser.add_argument("--rnnoise-root", type=Path)
     parser.add_argument("--msys", required=True, type=Path)
     args = parser.parse_args()
+    if args.engine_directory:
+        if not args.rnnoise_root:
+            parser.error('--engine-directory needs --rnnoise-root')
+        prepare_engine_runtime(args.rnnoise_root, args.engine_directory, args.msys)
+        return
+    if not args.stage:
+        parser.error('--stage or --engine-directory required')
     seen = set()
     copy_closure(args.stage / "nvclean-engine.exe", args.stage, args.msys, seen)
     copy_closure(args.stage / "native/rnnoise.dll", args.stage / "native", args.msys, seen)
