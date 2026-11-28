@@ -240,7 +240,8 @@ Fixture real da DLL/correlação deve confirmar/corrigir delay antes de aceite.
 480/48k=10 ms é tamanho de bloco; não latência total. Medir ponta a ponta.
 
 Worker de áudio possui COM e todos os IAudioClient/capture/render na própria
-thread; eventos captura/render/stop via WaitForMultipleObjects, EVENTCALLBACK,
+thread, com a exceção controlada de chamada de clock descrita abaixo (ownership
+e Release permanecem no proprietário); eventos captura/render/stop via WaitForMultipleObjects, EVENTCALLBACK,
 SetEventHandle antes de Start. Principal lê JSON/enfileira; writer escoa
 respostas/eventos; IMMNotificationClient só enfileira notificação. Sem disco,
 JSON, alocação recorrente ou mutex da GUI no áudio. Pré-alocar buffers/estados.
@@ -257,6 +258,91 @@ de alinhamento juntos, contar descontinuidade/avisar. Pressão persistente >5 s:
 E_AUDIO_STALL, encerrar streams e exigir reconnect, não consumir CPU sem limite.
 O estado lógico da sessão é preservado para reconnect. Priorizar render;
 MMCSS Audio opcional, fallback com aviso, sem prioridade irrestrita.
+
+### D04: controle de clock fora da thread de processamento realtime
+
+**SetSampleRate nunca roda no worker de processamento**, mesmo se o registro
+MMCSS falhar. Isso inclui taxa nominal inicial, correção periódica e reset.
+Microsoft proíbe explicitamente chamar esse método na thread realtime; mover
+só o cálculo de ppm não resolve. Não criar segundo IAudioClient para ajustar
+outro stream: é a interface do mesmo render RATEADJUST que precisa ser usada.
+
+Escolha mínima: uma thread de controle de clock por sessão, prioridade normal,
+sem MMCSS, sem buffers WASAPI/DSP. Worker proprietário e controle chamam
+CoInitializeEx(COINIT_MULTITHREADED), conferem sucesso (S_OK ou S_FALSE), e
+equilibram cada sucesso com CoUninitialize. Todas essas threads pertencem ao
+mesmo MTA do processo: COM permite chamada de interface entre threads desse
+apartment sem marshal/proxy. Essa é a garantia exigida, não uma suposição de
+ponteiro COM genérico thread-safe. RPC_E_CHANGED_MODE/qualquer falha aborta
+startup; não aceitar STA, não ignorar HRESULT nem emprestar ponteiro entre
+apartments diferentes. Não há caminho alternativo STA neste contrato.
+
+O proprietário obtém IAudioClockAdjustment por GetService no render já
+inicializado e retém sua referência. Controle recebe **empréstimo não proprietário**
+somente após publicação sincronizada, e só chama SetSampleRate. Criação da
+thread/handshake estabelece happens-before; o objeto/interface/IAudioClient
+permanecem vivos até o término confirmado da thread. Controle não faz AddRef,
+Release, GetService, Stop, Reset ou destruição do cliente. Release do serviço
+original e de IAudioClient ocorre no mesmo worker proprietário, após join,
+conforme requisito documentado de GetService. Sem ponteiro raw entregue à GUI,
+RPC ou outra thread sem esse lifetime. Não liberar objeto enquanto chamada
+estiver em voo. Ownership de capture/render/buffers e seus pares Get/Release
+não muda; nenhum mutex de controle é adquirido pelo caminho de áudio.
+
+Canal interno fixo e limitado (mailbox/filas SPSC com atomics acquire/release,
+sem data race em struct compartilhada) transporta `{generation,serial,ppm}`.
+Thread de áudio calcula ocupação/controlador e publica alvo no máximo a cada
+50 ms, sem esperar aplicação, sem alocação ou join; pode coalescer alvos ainda
+não consumidos. Controle aplica apenas o último alvo elegível da geração ativa,
+mantendo ±1000 ppm e slew ≤100 ppm/s pelo tempo real decorrido desde último
+sucesso, não pelo número de mensagens. Apenas uma chamada em voo. Resposta
+interna fixa `{generation,serial,applied_ppm,hresult}`; telemetria pública
+clock_adjust_ppm só avança após sucesso confirmado, não quando pedido é posto.
+Canal de falha/stop não pode ser perdido se fila cheia; erro latched/atômico e
+evento de wake independente. Nenhuma mudança no wire JSON/capabilities.
+
+Startup e reset ocorrem em fase de lifecycle **fora da seção MMCSS/packet loop**:
+controle confirma taxa nominal 48000 antes de Start, deadline de handshake
+500 ms, abortável por quit. Só depois iniciar streams/observar callbacks e
+anunciar available. Falha de COM/GetService/SetSampleRate retorna
+E_CLOCK_ADJUST_UNSUPPORTED com HRESULT quando aplicável; prazo vencido retorna
+E_TIMEOUT, não sucesso/bypass. Em reset: pausar ambos streams e devolver buffers,
+invalidar geração anterior, aguardar fim da chamada antiga no lifecycle, limpar
+DSP/FIFO/controlador, confirmar nominal para nova geração e só então retomar.
+Não permitir aplicação tardia de alvo antigo depois de confirmar a nova geração.
+Não enviar reset síncrono e esperar em GetBuffer/process/render/tick realtime.
+
+Teardown (stop, EOF, shutdown, perda de dispositivo ou falha): invalidar geração,
+sinalizar stop do controle e **parar captura/render imediatamente no proprietário**,
+sem depender do retorno de SetSampleRate; sair da seção MMCSS e depois aguardar
+término do controle por até 500 ms no lifecycle. Quit tem precedência sobre
+novos alvos; controle não inicia outra chamada depois de observar stop. Após
+join, liberar serviço, clientes, demais recursos e COM no proprietário.
+Sem TerminateThread, detach com referência pendurada, Release concorrente ou
+join infinito no worker realtime. Chamada COM em voo não tem cancelamento
+garantido por esta API: prazo vencido é falha fatal, **não** licença para liberar
+objetos em uso. Manter owner/referências vivos, sinalizar fatal ao supervisor e
+encerrar o próprio processo pelo mecanismo de falha/Job já previsto dentro dos
+prazos existentes (motor 2 s/GUI 3 s); não anunciar cleanup COM concluído nesse
+caminho. SO recupera recursos do processo terminado. CLI stdio também exige
+supervisão fatal de prazo, não pode depender exclusivamente da GUI para sair.
+
+Gates específicos D04: com interface fake/instrumentada, verificar thread ID
+distinto/ausência de MMCSS em todas as chamadas (nominal/tick/reset), e mesmas
+thread IDs de GetService/Release serviço/Release cliente; COM init falhando
+impede uso do ponteiro. Testar targets coalescidos, limites/slew, applied versus
+requested, gerações obsoletas, erro HRESULT, controle atrasado/bloqueado e stop
+durante chamada: áudio para sem aguardar ack, não há use-after-free/double
+Release e watchdog sai no prazo sem falso sucesso. Verificar source-level que
+não resta SetSampleRate no packet loop; teste fake não prova comportamento COM.
+No Windows real: validar compartilhamento no mesmo MTA, taxas suportadas,
+reset/reconexão, DLL real, drift sob carga e stop/EOF durante ajuste por ≥30 min,
+sem dropouts/locks/órfãos. Estes gates não foram executados nesta especificação.
+
+Fontes oficiais (fundamentação, não testes):
+- [SetSampleRate: proibição realtime e shared mode](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclockadjustment-setsamplerate).
+- [GetService: liberar serviço na thread que libera IAudioClient](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-getservice).
+- [COM MTA: mesmo apartment, sem marshalling entre suas threads](https://learn.microsoft.com/en-us/windows/win32/com/multithreaded-apartments).
 
 Config única do motor: `%LOCALAPPDATA%\nvclean\config.json`, schema_version=1,
 mic_id/output_id nullable e last_positive_intensity (0,1], padrão 1. tmp+replace;
