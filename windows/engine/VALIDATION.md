@@ -1,0 +1,84 @@
+# Evidência local — 2026-11-28
+
+Base `67f4844964b46fe494b60bf731096ef5b3ab5dcc`, clone independente
+`/data/OpenBot/Agents/agent-58e0d39f-e987-4abe-bd96-be56e439ee94/nvclean-windows-engine`,
+branch `feat/windows-backend`. Mudanças autorais somente `windows/engine/**`.
+
+Host Linux ARM64/Python3.12, inicialmente sem CMake/C++. Para verificar de verdade,
+baixei pacotes públicos Ubuntu com índices assinados/verificação apt, em diretório
+próprio, **download-only**, depois extraí com `dpkg-deb -x` (não executei scripts
+de instalação). Não instalei ferramenta global nem serviço. Um primeiro apt
+download-only falhou por lock/permissão; resolvido com Debug::NoLocking, mantendo
+somente download. Update reportou limpeza de cache global negada, sem apagar.
+
+Ferramentas/builds/logs retidos fora do Git em diretório irmão
+`/data/OpenBot/Agents/agent-58e0d39f-e987-4abe-bd96-be56e439ee94/nvclean-build-tools`:
+GCC13 ARM64, MinGW13 x64, CMake3.28.3, make4.3. Artefato de cross-build é
+MSVCRT (não o pacote final UCRT64). Não executei EXE Windows/Wine.
+
+## Comandos executados e resultados
+
+Os comandos abaixo usam T como o diretório absoluto de ferramentas acima;
+PATH aponta `T/sysroot/usr/bin`, LD_LIBRARY_PATH `T/sysroot/usr/lib/aarch64-linux-gnu`.
+O link sysroot/lib→usr/lib foi criado **só nesse sysroot** para layout Ubuntu merged-usr.
+
+```bash
+cmake -S windows/engine -B "$T/build-native" \
+  -DCMAKE_CXX_COMPILER="$T/sysroot/usr/bin/aarch64-linux-gnu-g++-13" \
+  -DCMAKE_CXX_FLAGS="--sysroot=$T/sysroot -L/usr/lib/aarch64-linux-gnu" \
+  -DCMAKE_MAKE_PROGRAM="$T/sysroot/usr/bin/make" \
+  -DNLOHMANN_JSON_INCLUDE_DIR="$T/include" -DBUILD_TESTING=ON
+cmake --build "$T/build-native" -j2
+ctest --test-dir "$T/build-native" -V
+```
+
+Resultado: build completo; CTest **1/1 passou**, **216105 assertions**.
+Protocolos/valores negativos, IDs safe/chaves duplicadas/UTF8, fallback output
+>64KiB completo, HRESULT hexadecimal, estado on/off/restauração/waiting, seleção
+antifeedback, FIFO e pacotes1/127/441/480/512/1024, DSP fake/alinhamento/escala/
+mono-estéreo/NaN/reset, config serializada e arquivo fictício isolado.
+Clocks **simulados** -500/+500ppm por1800s: convergência para -500/+500ppm,
+erro transitório máximo149.698frames; bounds±1000ppm/slew100ppm/s conferidos.
+Esses números são de simulação, não latência/ganho/qualidade de áudio.
+
+```bash
+cmake -S windows/engine -B "$T/build-win64" \
+  -DCMAKE_SYSTEM_NAME=Windows \
+  -DCMAKE_CXX_COMPILER="$T/sysroot/usr/bin/x86_64-w64-mingw32-g++-posix" \
+  -DCMAKE_CXX_FLAGS="-I$T/sysroot/usr/x86_64-w64-mingw32/include" \
+  -DCMAKE_MAKE_PROGRAM="$T/sysroot/usr/bin/make" \
+  -DNLOHMANN_JSON_INCLUDE_DIR="$T/include" -DBUILD_TESTING=ON
+cmake --build "$T/build-win64" -j2
+x86_64-w64-mingw32-objdump -p "$T/build-win64/nvclean-engine.exe"
+```
+
+Resultado: engine/platform/core-tests/platform-tests **compilaram e linkaram**
+para Windows x64. Último build sem warnings. PE imports: ADVAPI32,AVRT,KERNEL32,
+msvcrt,ole32; RNNoise é carregada dinamicamente, portanto não aparece nos imports.
+SHA256 desse EXE local (não distribuído):
+`7c740788090e99f1622db1a96e62ca77bbe72b6b82d2a19f909b02a4923e93a1`.
+Erros iniciais corrigidos: GUIDs SDK/link archive, MinGW std::thread native_handle
+não é Win32HANDLE (substituído por thread id+OpenThread).
+
+Núcleo gerou quatro fixtures NDJSON (`nvclean-core-tests --fixtures`), aceitas
+pelo validador de subconjunto do contrato f07ee90; não é validação Draft completa.
+Import Python acidentalmente criou __pycache__ na árvore do Arquiteto: removi
+somente o .pyc criado por esta execução e o diretório se vazio; a checagem seguinte
+usou `python3 -B`. Nenhuma alteração de fonte/commit no checkout do Arquiteto.
+Sintaxe `tests/stdio_tests.py` conferida com ast.parse, sem executar subprocessos.
+
+## Não executado / gates pendentes
+
+- Windows CTest: persistência Win32 real, stdio/EOF/pipe saturado, shutdown3s,
+  RNNoise real/self-test. Testes existem, mas **não executados neste Linux**.
+- RNNoise real/alinhamento: fixture dinâmica implementada, fake passou; delay
+  real não medido. Nenhuma afirmação de960samples real ou de DSP funcional.
+- WASAPI/COM real, CABLE/consumidor, Windows11x64/UCRT64, GUI/JobObject,
+  permissões/ocupado/desconexão/suspend/resume, 44.1/48/96k, hardware drift30min,
+  qualidade/latência/ganho, instalador e antivírus/SmartScreen.
+- Revisão independente e QA necessários. Riscos/decisões conservadoras no README.
+
+Não houve captura/gravação, processo persistente, serviço, porta, driver, segredo,
+push/PR/merge/tag/Release/deploy. Cache de download/build/logs permanece no
+diretório próprio de ferramentas; fixtures temporárias de teste Linux removidas
+pelo teste. Não houve mudanças nas árvores Linux ou checkout base.
