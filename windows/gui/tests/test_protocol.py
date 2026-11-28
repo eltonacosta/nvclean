@@ -24,6 +24,45 @@ class ProtocolTests(unittest.TestCase):
         self.assertIn("ç", decode_line(raw)["text"])
         self.assertEqual(decode_line(raw[:-1] + b"\r\n")["v"], 1)
 
+    def test_isolated_surrogates_rejected_in_all_received_strings_and_keys(self):
+        for char in ("\ud800", "\udfff", "prefix\ud800suffix"):
+            for value in ({"v": 1, "text": char}, {"v": 1, char: "value"},
+                          {"v": 1, "nested": [{"key": char}]},
+                          {"v": 1, "nested": [{char: "value"}]}):
+                with self.subTest(value=ascii(value)), self.assertRaises(ProtocolError):
+                    decode_line((json.dumps(value, ensure_ascii=True) + "\n").encode("ascii"))
+
+    def test_receive_rejects_surrogate_endpoint_without_applying_state(self):
+        self.ready()
+        self.rpc.apply(state(1))
+        raw = (json.dumps({"v": 1, "event": "state", "seq": 1,
+                           "state": state(2, mic_id="\ud800")}, ensure_ascii=True) + "\n").encode("ascii")
+        with self.assertRaises(ProtocolError):
+            self.rpc.receive(raw)
+        self.assertEqual(self.rpc.snapshot["revision"], 1)
+
+    def test_serialize_surrogates_is_protocol_error_including_keys(self):
+        for params in ({"mic_id": "\ud800", "output_id": "cable"},
+                       {"mic_id": "mic", "output_id": "\udfff"},
+                       {"mic_id": "mic", "output_id": "cable", "\ud800": "value"}):
+            with self.subTest(params=ascii(params)), self.assertRaises(ProtocolError):
+                request_line(2, "start", params)
+        with self.assertRaises(ProtocolError):
+            request_line(2, "\ud800", {})
+
+    def test_valid_json_surrogate_pair_and_emoji_roundtrip(self):
+        emoji = "\U0001f3a4"
+        decoded = decode_line(b'{"v":1,"text":"\\ud83c\\udfa4","\\ud83c\\udfa4":"value"}\n')
+        self.assertEqual(decoded["text"], emoji)
+        self.assertEqual(decoded[emoji], "value")
+        self.ready()
+        raw = (json.dumps({"v": 1, "event": "state", "seq": 1,
+                           "state": state(1, mic_id=emoji)}, ensure_ascii=True) + "\n").encode("ascii")
+        self.rpc.receive(raw)
+        serialized = request_line(2, "start", {"mic_id": self.rpc.snapshot["mic_id"], "output_id": "cable"})
+        self.assertIn(emoji.encode("utf-8"), serialized)
+        self.assertEqual(json.loads(serialized)["params"]["mic_id"], emoji)
+
     def test_exact_byte_limit_before_lf(self):
         raw = b'{"v":1,"text":""}'
         full = raw[:-2] + b"x" * (MAX_LINE - len(raw)) + raw[-2:] + b"\n"

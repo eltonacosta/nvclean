@@ -19,7 +19,7 @@ motor, Linux ou packaging.
 
 ## Evidência local
 
-- `python3 -B -m unittest discover -s windows/gui/tests -v`: 39 testes OK,
+- `python3 -B -m unittest discover -s windows/gui/tests -v`: 45 testes OK,
   inclusive prazo real de 3 s e encerramento forçado do fake travado sem threads leitor/writer restantes.
 - Cliente validou os 22 exemplos válidos independentes do contrato acima,
   associando IDs aos métodos correspondentes; não são sessão real/áudio.
@@ -30,6 +30,16 @@ motor, Linux ou packaging.
   atribuição e encerramento são testados. API Job real continua não exercitada.
 
 ## Gates pendentes (não aprovação)
+
+Correção QA-01: strings e chaves JSON recebidas/emitidas rejeitam surrogates
+isolados como ProtocolError antes de aplicar estado/serializar. Erro de
+codificação também é convertido; controller invalida o estado e encerra só o
+filho. Emojis UTF-8 e pares JSON válidos continuam aceitos. Seis regressões
+permanentes cobrem codec/receive/serialize/chaves/controller/positivos.
+Reexecutados 23 testes de GUI do `test_independent.py` do QA contra módulos
+deste checkout: todos OK, incluindo os três casos originais QA-01. Os quatro
+testes de packaging/runtime/schema foram excluídos por serem de outros donos.
+Essa reexecução pelo autor não substitui o reteste independente do QA.
 
 1. Integrar engine/contrato/packaging e executar unittest novamente.
 2. Windows x64: build PyInstaller, smoke real no pacote e após instalar,

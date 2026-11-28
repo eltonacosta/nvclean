@@ -78,6 +78,7 @@ git diff --check
 
 `unittest` cobre codec UTF-8/limite 65.536 bytes antes de LF/duplicatas/NaN,
 IDs/métodos/params, handshake/capabilities, versões, snapshots/revisões/eventos,
+Unicode escalar em strings/chaves (isolados rejeitados; emoji/par JSON válido aceitos),
 timeout/reconfirmação, seleção explícita/bloqueada, ausência de sucesso otimista,
 debounce e shutdown. Transporte usa pipes e subprocesso Python real **falso e
 inspecionado**, sem áudio, com Job de teste. Isso não testa a API Job no Windows.

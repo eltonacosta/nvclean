@@ -65,6 +65,11 @@ def endpoint(value):
     return text(value, 4096)
 
 
+def _scalar_string(value):
+    require(not any(0xD800 <= ord(char) <= 0xDFFF for char in value),
+            "String JSON contém surrogate isolado; Unicode escalar obrigatório.")
+
+
 def _pairs(pairs):
     result = {}
     for key, value in pairs:
@@ -75,13 +80,17 @@ def _pairs(pairs):
 
 def _finite_tree(value):
     if isinstance(value, dict):
-        for item in value.values():
+        for key, item in value.items():
+            if isinstance(key, str):
+                _scalar_string(key)
             _finite_tree(item)
     elif isinstance(value, list):
         for item in value:
             _finite_tree(item)
     elif type(value) is float:
         require(math.isfinite(value), "Número JSON não finito.")
+    elif isinstance(value, str):
+        _scalar_string(value)
 
 
 def decode_line(raw: bytes) -> dict:
@@ -101,6 +110,8 @@ def decode_line(raw: bytes) -> dict:
 
 
 def request_line(request_id: int, method: str, params: dict) -> bytes:
+    # Inclui método, parâmetros desconhecidos e chaves, antes da serialização.
+    _finite_tree({"method": method, "params": params})
     require(integer(request_id, 1), "ID de comando inválido.")
     require(method in METHODS, "Método desconhecido.")
     require(type(params) is dict and set(params) == set(METHODS[method]),
@@ -112,8 +123,11 @@ def request_line(request_id: int, method: str, params: dict) -> bytes:
         if key in params:
             require(endpoint(params[key]),
                     "Selecione um dispositivo explícito.")
-    raw = (json.dumps({"v": 1, "id": request_id, "method": method, "params": params},
-                      ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    try:
+        raw = (json.dumps({"v": 1, "id": request_id, "method": method, "params": params},
+                          ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    except (UnicodeError, ValueError) as exc:
+        raise ProtocolError("Não foi possível serializar comando como JSON UTF-8 válido.") from exc
     require(len(raw) - 1 <= MAX_LINE, "Comando excede 64 KiB antes de LF.")
     return raw
 

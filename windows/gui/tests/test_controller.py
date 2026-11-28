@@ -66,6 +66,27 @@ class ControllerTests(unittest.TestCase):
         self.assertIsNone(app.rpc.snapshot)
         app.transport.close.assert_called_with(force=True)
 
+    def test_invalid_unicode_command_fails_closed_without_send(self):
+        app = self.app()
+        app._command("start", {"mic_id": "\ud800", "output_id": "cable"})
+        self.assertTrue(app.exit_error)
+        self.assertFalse(app.transport_ready)
+        self.assertIsNone(app.rpc.snapshot)
+        app.transport.send.assert_not_called()
+        app.transport.close.assert_called_once_with(force=True)
+
+    def test_invalid_unicode_event_fails_closed(self):
+        app = self.app()
+        import json
+        from windows.gui.tests.fixtures import state
+        raw = (json.dumps({"v": 1, "event": "state", "seq": 1,
+                           "state": state(3, mic_id="\ud800")}) + "\n").encode("ascii")
+        app.transport.events.put(("line", raw))
+        app._poll()
+        self.assertTrue(app.exit_error)
+        self.assertIsNone(app.rpc.snapshot)
+        app.transport.close.assert_called_with(force=True)
+
     def test_slider_debounce_is_120ms(self):
         app = self.app()
         app.setting_slider = False
