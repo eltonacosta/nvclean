@@ -249,8 +249,8 @@ tools/check-output-untouched.py     prova que a saída não foi alterada
 windows/contracts/                  contrato NDJSON e fixtures (em implementação)
 windows/engine/                     motor C++17 WASAPI/RNNoise (em implementação)
 windows/gui/                        interface Python/Tkinter (em implementação)
-packaging/windows/                  build.ps1 e script Inno Setup (em implementação)
-.github/workflows/windows.yml       CI do EXE (em implementação)
+packaging/windows/                  build.ps1, smoke test e script Inno Setup (em integração)
+.github/workflows/windows.yml       CI do EXE (em integração)
 docs/RELATORIO-LIMPADOR-DE-VOZ.md   engenharia reversa do Broadcast
 CHANGELOG.md                        histórico de versões
 ```
@@ -298,10 +298,13 @@ RNNOISE_SO=/usr/local/lib/librnnoise.so.0 ./packaging/build-appimage.sh
 ### Build Windows (em implementação)
 
 ```powershell
-powershell -File packaging/windows/build.ps1 -Version 1.3.0
+$env:MSYS2_ROOT = 'C:\caminho\msys64'
+pwsh -File packaging/windows/build.ps1 -Version 1.3.0
+pwsh -File packaging/windows/smoke-test.ps1 -Version 1.3.0
 ```
 
-O build usa MSYS2/UCRT64 para o motor e a `rnnoise.dll`, empacota a interface
+É obrigatório **PowerShell 7 (`pwsh`)** — `powershell.exe` 5.1 não é suportado —
+e definir `MSYS2_ROOT`. O build usa MSYS2/UCRT64 para o motor e a `rnnoise.dll`, empacota a interface
 com PyInstaller (`onedir`) e gera o instalador **EXE** com Inno Setup. O
 workflow `.github/workflows/windows.yml` faz o mesmo no CI e guarda o EXE como
 artefato; o ZIP com fontes/licenças acompanha o pacote para cumprir a GPL.
