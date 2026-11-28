@@ -176,6 +176,18 @@ class IntegratedDoctorGate(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.validate_doctor(bad,self.validator)
 
+    def test_warning_codes_unique_even_with_different_messages(self):
+        codes = self.validator['SCHEMA']['$defs']['warning']['properties']['code']['enum']
+        for code in codes:
+            good = copy.deepcopy(self.good)
+            good['state']['warnings'] = [dict(code=code,message='EXAMPLE first warning')]
+            gate.validate_doctor(good,self.validator)
+            for message in ('EXAMPLE first warning','EXAMPLE different warning'):
+                bad = copy.deepcopy(good)
+                bad['state']['warnings'].append(dict(code=code,message=message))
+                with self.subTest(code=code,message=message), self.assertRaises(ValueError):
+                    gate.validate_doctor(bad,self.validator)
+
 
 if __name__ == '__main__':
     unittest.main()

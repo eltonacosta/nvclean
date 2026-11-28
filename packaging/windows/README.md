@@ -131,7 +131,7 @@ não tolera falhas com `|| true`. Teste sanitiza PATH para não mascarar DLLs.
 O teste de instalação recusa instalação real já registrada e mantém seus logs
 em pasta temporária própria. Não roda nenhum comando `start` de áudio.
 
-O gate de runtime exige o schema/validador integrado do contrato `f07ee90`,
+O gate de runtime exige o schema/validador integrado do contrato `b265ce3`,
 verificados por SHA256, com snapshot completo e invariantes, além dos checks
 nomeados do motor. Relatório parcial não passa. O self-test proposto v1 exige
 DLL cdecl/modelo padrão, caminho absoluto e SHA256 iguais ao arquivo de staging,
@@ -145,6 +145,8 @@ no Windows comprova o teste nativo. A confirmação final do shape Backend deve
 acompanhar integração; nenhuma fixture Python é prova de DSP real.
 Cleanup só considera EXEs exatos de stage novo criado por esta execução;
 preflight recusado não enumera nem termina processos de stage prévio.
+Avisos são únicos por código, mesmo com mensagens diferentes; duplicatas
+das seis categorias são rejeitadas pelo contrato e pelo gate de diagnóstico.
 
 **Neste host Linux ARM64 não foram executados PowerShell/ISCC/MSYS2, CMake,
 PyInstaller Windows, CI, instalador ou áudio.** Não há EXE produzido aqui.

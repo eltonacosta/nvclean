@@ -14,8 +14,8 @@ import re
 
 CONTRACT = Path(__file__).resolve().parents[2] / 'windows/contracts'
 CONTRACT_HASHES = {
-    'protocol-v1.schema.json': 'ebfcd4db8bc82d2e6ccb55de37727d48245d08053ecad18a1d2624825d2f9c29',
-    'validate_examples.py': '1bb5f2d1287030dc628dcfbced2063b460d144b1b2b45e9dfba9114d0d92f989',
+    'protocol-v1.schema.json': 'aab13bcd24de5b6772fc7b59f874f57a1d7e1bd5a8255a3f8f805a9f9215d056',
+    'validate_examples.py': '9ad4c6d9cdf0eec634eba80ee59a914d17ad2f5b4ad113a1503d31ebc1ff5b14',
 }
 
 
