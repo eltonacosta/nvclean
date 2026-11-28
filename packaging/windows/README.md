@@ -28,8 +28,8 @@ ambiente só no runner temporário; o script não instala toolchain globalmente.
 
 ```powershell
 $env:MSYS2_ROOT = 'C:\caminho\msys64'
-pwsh -File packaging/windows/build.ps1 -Version 1.3.0
-pwsh -File packaging/windows/smoke-test.ps1 -Version 1.3.0
+pwsh -File packaging/windows/build.ps1 -Version 1.4.0
+pwsh -File packaging/windows/smoke-test.ps1 -Version 1.4.0
 ```
 
 `powershell.exe` 5.1 não é suportado por este script; usar `pwsh` 7. O build
@@ -84,10 +84,10 @@ Este código não cria nem habilita a variável e não altera o workflow Linux.
 
 ## Saídas e licenças
 
-- `dist/nvclean-1.3.0-windows-x64-setup.exe`: único instalador Inno, **não assinado**.
-- `dist/nvclean-1.3.0-windows-x64-source.zip`: fontes correspondentes exatas,
+- `dist/nvclean-1.4.0-windows-x64-setup.exe`: único instalador Inno, **não assinado**.
+- `dist/nvclean-1.4.0-windows-x64-source.zip`: fontes correspondentes exatas,
   RNNoise/modelo/JSON, fontes Python/TclTk e ferramentas Python usadas.
-- `dist/nvclean-1.3.0-windows-x64-SHA256SUMS.txt`: hashes, não assinatura.
+- `dist/nvclean-1.4.0-windows-x64-SHA256SUMS.txt`: hashes, não assinatura.
 
 Staging em `build/windows/stage/`: EXEs, `_internal/` Python/TclTk,
 `native/rnnoise.dll`, dependências UCRT64, `licenses/` e `SOURCE/`. Dependências

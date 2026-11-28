@@ -299,8 +299,8 @@ RNNOISE_SO=/usr/local/lib/librnnoise.so.0 ./packaging/build-appimage.sh
 
 ```powershell
 $env:MSYS2_ROOT = 'C:\caminho\msys64'
-pwsh -File packaging/windows/build.ps1 -Version 1.3.0
-pwsh -File packaging/windows/smoke-test.ps1 -Version 1.3.0
+pwsh -File packaging/windows/build.ps1 -Version 1.4.0
+pwsh -File packaging/windows/smoke-test.ps1 -Version 1.4.0
 ```
 
 É obrigatório **PowerShell 7 (`pwsh`)** — `powershell.exe` 5.1 não é suportado —

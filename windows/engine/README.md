@@ -15,7 +15,7 @@ empacotamento), nlohmann/json **3.11.3** e RNNoise **v0.2** já preparados:
 cmake -S windows/engine -B build/windows/engine -G Ninja `
   -DRNNOISE_ROOT=C:/msys64/ucrt64 `
   -DNLOHMANN_JSON_INCLUDE_DIR=C:/deps/json/include `
-  -DNVCLEAN_VERSION=1.3.0 -DBUILD_TESTING=ON
+  -DNVCLEAN_VERSION=1.4.0 -DBUILD_TESTING=ON
 cmake --build build/windows/engine --target nvclean-engine nvclean-core-tests nvclean-platform-tests
 ctest --test-dir build/windows/engine --output-on-failure
 ```

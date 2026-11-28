@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.3.0',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.4.0',
     [string]$MsysRoot = $env:MSYS2_ROOT,
     [string]$BootstrapPython = 'python'
 )

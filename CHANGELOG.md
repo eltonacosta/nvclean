@@ -4,25 +4,31 @@ Todas as mudanças relevantes do nvclean. O formato segue
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o versionamento
 usa [SemVer](https://semver.org/lang/pt-BR/).
 
-## [Não publicado]
+## [1.4.0] — 2026-11-28
 
-### Em desenvolvimento
+### Adicionado
 
-- Alvo de suporte ao **Windows 11 x64** com **VB-CABLE** como pré-requisito
-  externo: captura WASAPI → RNNoise 48 kHz → `CABLE Input`; apps consomem
-  `CABLE Output`. Sem driver próprio, sem administração e sem autostart/bandeja
-  nesta fase.
+- Suporte **experimental** ao **Windows 11 x64** com **VB-CABLE** como
+  pré-requisito externo: captura WASAPI → RNNoise 48 kHz → `CABLE Input`; apps
+  consomem `CABLE Output`. Sem driver próprio, sem administração e sem
+  autostart/bandeja nesta fase.
 - Motor C++17 (`nvclean-engine.exe serve --stdio`), interface Tkinter e
   contrato NDJSON v1. `start`/`stop` separados; **OFF** mantém voz em bypass;
   fechar a janela encerra o motor. Preferências em
   `%LOCALAPPDATA%\nvclean\config.json`.
 - Workflow `windows.yml` com build MSYS2/UCRT64, PyInstaller `onedir` e
-  instalador **EXE** via Inno Setup, como artefato (sem Release automática).
+  instalador **EXE** via Inno Setup. O artefato Windows inclui o instalador,
+  as fontes correspondentes e `SHA256SUMS`.
 - Documentação Windows no README e avisos de terceiros atualizados.
 
-**Estado:** implementação e validação em andamento. Não há Windows real neste
-ambiente de build, então funcionalidade, latência e qualidade ainda dependem
-de teste com microfone + VB-CABLE.
+### Notas
+
+- O instalador é **não assinado** e distribuído por usuário.
+- Validação em Windows real (microfone + VB-CABLE, latência, qualidade) ainda
+  não foi executada; os testes publicados são offline/CTest no CI.
+- A inclusão do EXE no artefato foi habilitada por decisão do usuário; a
+  licença de redistribuição dos pesos RNNoise segue sem confirmação
+  documental.
 
 ## [1.3.0] — 2026-11-02
 
