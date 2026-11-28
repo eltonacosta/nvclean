@@ -97,7 +97,11 @@ Para garantir que o fallback caiba, schema limita message de error/warning a
 IDs a 4096; contadores/taxas/dry_delay_samples/queued_ms a 2^53-1. Gerar mensagens
 diagnósticas concisas, sem concatenar ID/path/stack ilimitado, e agregar avisos
 repetidos por code, não descartar categorias. São exatamente seis categorias
-de warning. Com serialização acima, até dois IDs de 4096 controles escapados,
+de warning. O schema impõe no máximo uma ocorrência de cada code por
+contains/minContains=0/maxContains=1, independentemente da mensagem; uniqueItems
+sozinho não cumpriria essa regra. O verificador local exercita as seis categorias
+com duplicatas idênticas e com mensagens diferentes e confere contagem contains.
+Com serialização acima, até dois IDs de 4096 controles escapados,
 seis warnings máximos, error no snapshot e error no envelope cabem em 65.536
 bytes (sondagem no validador). Erro de tamanho do envelope não torna por si só
 snapshot.error uma falha de áudio. State events também passam pelo limite;

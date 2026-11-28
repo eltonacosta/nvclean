@@ -21,7 +21,7 @@ KEYWORDS = {
     "oneOf", "allOf", "if", "then", "else", "properties", "required",
     "additionalProperties", "minimum", "maximum", "exclusiveMinimum",
     "minLength", "maxLength", "pattern", "items", "minItems", "maxItems",
-    "uniqueItems", "contains", "maxProperties",
+    "uniqueItems", "contains", "minContains", "maxContains", "maxProperties",
 }
 
 
@@ -138,8 +138,12 @@ def accepts(value, schema):
             return False
         if schema.get("uniqueItems") and any(same(v, p) for i, v in enumerate(value) for p in value[:i]):
             return False
-        if "contains" in schema and not any(accepts(v, schema["contains"]) for v in value):
-            return False
+        if "contains" in schema:
+            matches = sum(accepts(v, schema["contains"]) for v in value)
+            if matches < schema.get("minContains", 1):
+                return False
+            if "maxContains" in schema and matches > schema["maxContains"]:
+                return False
     if isinstance(value, str):
         if len(value) < schema.get("minLength", 0):
             return False
@@ -309,6 +313,39 @@ def main():
                                clock_adjust_ppm=-0.0000000000000001)
     max_state["error"] = {"code": "E_CLOCK_ADJUST_UNSUPPORTED", "message": "\x03" * 128, "retryable": False, "hresult": "0xFFFFFFFF"}
     warning_codes = SCHEMA["$defs"]["warning"]["properties"]["code"]["enum"]
+    # QA-03: category uniqueness, not whole-object equality. Check every
+    # category with identical and different messages, as well as absent codes.
+    for code in warning_codes:
+        for second_message in ("Primeiro aviso fictício.", "Outro aviso fictício."):
+            bad = copy.deepcopy(sample_state)
+            bad["warnings"] = [
+                {"code": code, "message": "Primeiro aviso fictício."},
+                {"code": code, "message": second_message},
+            ]
+            check({"v": 1, "id": 94, "ok": True, "result": bad}, False, f"duplicate warning code {code}")
+        good = copy.deepcopy(sample_state)
+        good["warnings"] = [{"code": code, "message": "Aviso fictício único."}]
+        check({"v": 1, "id": 95, "ok": True, "result": good}, True, f"single warning code {code}")
+
+    # Exercise the supported contains counting semantics independently of the
+    # six-code rule: default min=1, min=0 allowing no matches, exact max, and
+    # min/max ignored for non-arrays or when contains is absent (draft 2020-12).
+    for value, schema, expected in (
+        ([], {"contains": {"const": "x"}}, False),
+        ([], {"contains": {"const": "x"}, "minContains": 0, "maxContains": 1}, True),
+        (["x"], {"contains": {"const": "x"}, "minContains": 0, "maxContains": 1}, True),
+        (["x", "x"], {"contains": {"const": "x"}, "minContains": 0, "maxContains": 1}, False),
+        (["x", "y", "x"], {"contains": {"const": "x"}, "minContains": 2, "maxContains": 2}, True),
+        (["x"], {"contains": {"const": "x"}, "minContains": 2}, False),
+        (["x", "x"], {"maxContains": 0}, True),
+        ({}, {"contains": {"const": "x"}, "minContains": 2}, True),
+    ):
+        if accepts(value, schema) != expected:
+            raise ValueError("contains/minContains/maxContains subset regression")
+        if reference is not None and Draft202012Validator(schema).is_valid(value) != expected:
+            raise ValueError("contains counting disagrees with draft 2020-12")
+        count += 1
+
     max_state["warnings"] = [{"code": code, "message": "\x04" * 128} for code in warning_codes]
     max_fallback = bounded_response(dict(oversized, id=9007199254740991), max_state)
     check(max_fallback, True, "maximum escaped fallback snapshot")

@@ -93,7 +93,17 @@
           }
         },
         "error": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/error"}]},
-        "warnings": {"type": "array", "maxItems": 6, "items": {"$ref": "#/$defs/warning"}}
+        "warnings": {
+          "type": "array", "maxItems": 6, "items": {"$ref": "#/$defs/warning"},
+          "allOf": [
+            {"contains": {"type": "object", "required": ["code"], "properties": {"code": {"const": "E_CONFIG_INVALID"}}}, "minContains": 0, "maxContains": 1},
+            {"contains": {"type": "object", "required": ["code"], "properties": {"code": {"const": "E_CONFIG_WRITE_FAILED"}}}, "minContains": 0, "maxContains": 1},
+            {"contains": {"type": "object", "required": ["code"], "properties": {"code": {"const": "NOT_TESTED"}}}, "minContains": 0, "maxContains": 1},
+            {"contains": {"type": "object", "required": ["code"], "properties": {"code": {"const": "W_FEEDBACK_EXTERNAL"}}}, "minContains": 0, "maxContains": 1},
+            {"contains": {"type": "object", "required": ["code"], "properties": {"code": {"const": "W_MMCSS_UNAVAILABLE"}}}, "minContains": 0, "maxContains": 1},
+            {"contains": {"type": "object", "required": ["code"], "properties": {"code": {"const": "W_AUDIO_DISCONTINUITY"}}}, "minContains": 0, "maxContains": 1}
+          ]
+        }
       },
       "allOf": [
         {"if": {"properties": {"available": {"const": true}}}, "then": {"properties": {
