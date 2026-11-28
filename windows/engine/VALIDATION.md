@@ -149,3 +149,23 @@ Windows x64 passou sem warnings; SHA256 EXE atual
 Últimos logs nos mesmos arquivos native-test.log/cross-build.log no diretório próprio.
 Não executei Windows, pipe saturado Win32 real, cancelamento OS real, COM real,
 DLL RNNoise real, áudio real ou instalador; revisão independente ainda necessária.
+
+## Adendo: D01 residual — EOF entre precheck e admissão
+
+`admit_command` distingue fila realmente cheia (E_BUSY) de recusa por cancelamento
+(aguarda completion1500ms, não ACK). `complete_stop` também reavalia cancelamento
+se a chamada do comando lança erro depois do precheck; só confirma stop quando
+completion foi observada. Controller deixa flags disponíveis/conectados false ao
+entrar stopping. Falha sem cancelamento restaura snapshot anterior; timeout de
+cleanup fica error/indisponível, nunca stopping+availabletrue.
+
+Teste determinístico novo usa as funções de produção: precheck vê worker vivo,
+submit injeta EOF e recusa; houve exatamente1submit e1completionwait, nenhum E_BUSY
+ou ACK aguardado. Negativos: E_BUSY real sem cancelamento é preservado e não espera
+completion; erro durante command seguido de EOF também observa completion.
+
+Repetidos: build-native/CTest **2/2 passou**, core216118assertions e lifecycle fake;
+Python gate **2/2 passou**; cross-build completo Windowsx64 **sem warnings**.
+SHA256 atual EXE `58b7733a703df0709bb0848ceae08889b7f03856102a39d4e2592fcca397574b`.
+Não executei Controller Win32/pipe real/Windows/DLL/áudio; reteste independente
+necessário. Sem publicação/push/processo persistente, somente árvore engine.

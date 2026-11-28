@@ -22,10 +22,30 @@ public:
 // Testable shutdown policy: cancellation/EOF never submits a command to a dead
 // worker. Completion is observed independently from command/report queues.
 template<class Worker,class StopCommand>void complete_stop(Worker&w,bool active,StopCommand command){
-    if(w.cancellation_requested()){
+    auto cancelled_completion=[&]{
         w.request_shutdown();
         if(!w.wait_stopped(1500))throw Error("E_TIMEOUT","Worker cleanup exceeded shutdown deadline");
-    }else if(active)command();
+    };
+    if(w.cancellation_requested())cancelled_completion();
+    else if(active){
+        try{command();}
+        catch(const Error&){
+            // EOF may win after the precheck but before admission/ACK. Only a
+            // completed worker proves stop; never treat an E_BUSY as success.
+            if(!w.cancellation_requested())throw;
+            cancelled_completion();
+        }
+    }
+}
+// Returns false only when cancellation cleanup completed instead of admission.
+// An actual full queue remains E_BUSY; callers cannot confuse it with EOF.
+template<class Worker,class Command>bool admit_command(Worker&w,const Command&c){
+    if(w.submit(c))return true;
+    if(w.cancellation_requested()){
+        if(!w.wait_stopped(1500))throw Error("E_TIMEOUT","Worker cleanup exceeded shutdown deadline");
+        return false;
+    }
+    throw Error("E_BUSY","Audio command queue is full",true);
 }
 // Absolute deadline helper used by IO cleanup; retries never extend the budget.
 template<class Clock,class Wait,class Cancel,class Fatal>

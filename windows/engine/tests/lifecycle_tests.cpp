@@ -8,10 +8,11 @@
 namespace {
 void require(bool x,const char*m){if(!x)throw std::runtime_error(m);}
 struct FakeWorker{
-    bool cancelled=false,stopped=false;unsigned submitted=0,waits=0;
+    bool cancelled=false,stopped=false,cancel_at_submit=false;unsigned submitted=0,waits=0;
     bool cancellation_requested()const{return cancelled;}
     void request_shutdown(){cancelled=true;stopped=true;}
     bool wait_stopped(unsigned ms){++waits;require(ms<=1500,"cleanup deadline");return stopped;}
+    bool submit(int){++submitted;if(cancel_at_submit){cancelled=true;stopped=true;}return false;}
 };
 void shutdown_eof(){
     nv::State s;s.phase="running";s.mic_id="fictional-mic";s.output_id="fictional-cable";s.available=s.source_connected=s.output_connected=true;s.on();
@@ -22,6 +23,17 @@ void shutdown_eof(){
     require(s.value()["phase"]=="idle"&&!s.enabled(),"valid idle confirmation after cleanup");
     nv::complete_stop(worker,false,[&]{++worker.submitted;});require(worker.submitted==0,"idempotent shutdown");
     FakeWorker live;nv::complete_stop(live,true,[&]{++live.submitted;});require(live.submitted==1,"normal stop submits once");
+    // Exact review interleaving: complete_stop precheck observes live; EOF is
+    // injected by submit, which refuses admission before a command can get ACK.
+    FakeWorker raced;raced.cancel_at_submit=true;
+    nv::complete_stop(raced,true,[&]{require(!nv::admit_command(raced,1),"cancelled admission is completion not E_BUSY");});
+    require(raced.submitted==1&&raced.waits==1&&raced.stopped,"EOF after precheck before submit waits completion");
+    FakeWorker legacy_race;
+    nv::complete_stop(legacy_race,true,[&]{legacy_race.request_shutdown();throw nv::Error("E_BUSY","simulated refusal after precheck");});
+    require(legacy_race.waits==1,"cancellation during throwing command still waits completion");
+    FakeWorker full;
+    try{nv::complete_stop(full,true,[&]{nv::admit_command(full,1);});throw std::runtime_error("real full queue swallowed");}
+    catch(const nv::Error&e){require(e.code=="E_BUSY"&&full.waits==0,"real full queue preserved not cancelled");}
 }
 struct Report{unsigned sequence=0;bool available=false,fault=false,ack=false;};
 void reliable_fault(){

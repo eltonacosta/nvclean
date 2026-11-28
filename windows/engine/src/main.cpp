@@ -201,7 +201,10 @@ class Controller {
             // Metric totals belong to the logical session, not COM reconnections.
             underrun_base_=state_.underruns;overrun_base_=state_.overruns;discontinuity_base_=state_.discontinuities;
         }
-        if(!worker_.submit(c))throw Error("E_BUSY","Audio command queue is full",true);
+        if(!admit_command(worker_,c)){
+            if(operation==Operation::stop)return Telemetry{};
+            throw Error("E_NOT_RUNNING","Audio cancelled by EOF/shutdown");
+        }
         auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(4);
         Telemetry t;
         while(std::chrono::steady_clock::now()<deadline&&!interrupted){
@@ -225,8 +228,19 @@ class Controller {
     void save(){if(config_){config_->save({state_.mic_id,state_.output_id,state_.last_positive},state_.warnings);publish();}}
     void stop(){
         scheduled_=false;retry_=0;
-        state_.phase="stopping";state_.effect_requested=false;state_.intensity=0;
-        complete_stop(worker_,started_||state_.available,[&]{command(Operation::stop);});
+        const auto previous=state_;
+        // available is only valid in running, even if admission/cleanup fails.
+        state_.phase="stopping";state_.available=state_.source_connected=state_.output_connected=false;
+        state_.effect_requested=false;state_.intensity=0;
+        try{complete_stop(worker_,started_||previous.available,[&]{command(Operation::stop);});}
+        catch(const Error&e){
+            if(worker_.cancellation_requested()){
+                state_.phase="error";state_.error=e.value();state_.queued_ms=state_.ppm=0;
+            }else{
+                auto revision=state_.revision;state_=previous;state_.revision=revision;
+            }
+            publish();throw;
+        }
         started_=false;
         state_.phase="idle";state_.available=state_.source_connected=state_.output_connected=false;
         state_.effect_requested=false;state_.intensity=0;state_.error=nullptr;state_.queued_ms=state_.ppm=0;publish();
