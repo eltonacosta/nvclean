@@ -133,8 +133,13 @@ em pasta temporária própria. Não roda nenhum comando `start` de áudio.
 
 O gate de runtime exige o schema/validador integrado do contrato `f07ee90`,
 verificados por SHA256, com snapshot completo e invariantes, além dos checks
-nomeados do motor. Relatório parcial não passa. O self-test exige tamanho/taxa,
-delay medido e correlação finita acima do limiar nativo, não apenas `ok:true`.
+nomeados do motor. Relatório parcial não passa. O self-test proposto v1 exige
+DLL cdecl/modelo padrão, caminho absoluto e SHA256 iguais ao arquivo de staging,
+tamanho/taxa/canais, delay medido e correlação finita acima do limiar nativo.
+Exige alignment-real, bypass mono-replica/stereo e wet-scale mono/stereo com
+amostras positivas, hashes válidos, assertions passed/finite e erro/peak/RMS
+finitos. Não aceita apenas `ok:true`. Shape/limiares finais e fixture nativa
+ainda dependem da entrega exata do Backend; este gate é preparação parcial.
 Métricas validadas são condições necessárias; só a execução real da DLL/CTest
 no Windows comprova o teste nativo. A confirmação final do shape Backend deve
 acompanhar integração; nenhuma fixture Python é prova de DSP real.

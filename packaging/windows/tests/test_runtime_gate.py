@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Synthetic negative gate probes. These do not prove Windows/native DSP runs."""
 import copy
+import hashlib
 import importlib.util
 import json
 import os
@@ -16,31 +17,85 @@ spec.loader.exec_module(gate)
 
 
 class RuntimeGate(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.stage = Path(self.directory.name)
+        (self.stage / 'native').mkdir()
+        self.dll = self.stage / 'native/rnnoise.dll'
+        self.dll.write_bytes(b'EXAMPLE synthetic DLL bytes, not executable')
+
     def report(self):
-        return dict(ok=True, audio_captured=False, dll_executed=True,
-                    dry_delay_samples=960, alignment_correlation=0.8,
-                    frame_samples=480, rate_hz=48000)
+        return dict(report_version=1,kind='rnnoise-real-offline',ok=True,engine_version='EXAMPLE',audio_captured=False,
+                    dll=dict(loaded=True,path=str(self.dll.resolve()),sha256=hashlib.sha256(self.dll.read_bytes()).hexdigest(),
+                             abi='cdecl',model='builtin-default',exports=['rnnoise_get_frame_size','rnnoise_create','rnnoise_process_frame','rnnoise_destroy']),
+                    processing=dict(rate_hz=48000,frame_samples=480,channels=[1,2],dry_delay_samples=960),
+                    alignment=dict(measured=True,delay_samples=960,correlation=0.8,search_max_samples=1920),
+                    tests=[dict(name=name,passed=True,samples=4800,channels=2 if 'stereo' in name else 1,
+                                input_sha256='1'*64,output_sha256='2'*64,finite=True,max_abs_error=0.0,
+                                peak=0.2,rms=0.1,detail='EXAMPLE synthetic assertion, not native evidence')
+                           for name in ('alignment-real','bypass-mono-replica','bypass-stereo','wet-scale-mono','wet-scale-stereo')])
 
     def test_selftest_rejects_boolean_only_report(self):
         with self.assertRaises(ValueError):
-            gate.validate_self_test({'ok': True})
+            gate.validate_self_test({'ok': True}, self.stage)
 
     def test_selftest_requires_every_native_metric(self):
         fixture = self.report()
-        gate.validate_self_test(fixture)
+        gate.validate_self_test(fixture,self.stage)
         for key in fixture:
             bad = fixture.copy()
             del bad[key]
             with self.subTest(key=key), self.assertRaises(ValueError):
-                gate.validate_self_test(bad)
+                gate.validate_self_test(bad,self.stage)
+        for section in ('dll','processing','alignment'):
+            for key in fixture[section]:
+                bad = copy.deepcopy(fixture)
+                del bad[section][key]
+                with self.subTest(section=section,key=key), self.assertRaises(ValueError):
+                    gate.validate_self_test(bad,self.stage)
+        for key in fixture['tests'][0]:
+            bad = copy.deepcopy(fixture)
+            del bad['tests'][0][key]
+            with self.subTest(test_key=key), self.assertRaises(ValueError):
+                gate.validate_self_test(bad,self.stage)
 
     def test_selftest_rejects_bad_numeric_assertions(self):
-        for key, value in [('alignment_correlation',0.44),('alignment_correlation',float('nan')),
-                           ('alignment_correlation',float('inf')),('dry_delay_samples',True),
-                           ('dry_delay_samples',1921),('frame_samples',True),('rate_hz',44100),
-                           ('audio_captured',True),('dll_executed',False)]:
-            with self.subTest(key=key,value=value), self.assertRaises(ValueError):
-                gate.validate_self_test(dict(self.report(), **{key:value}))
+        mutations = [('alignment','correlation',0.44),('alignment','correlation',float('nan')),
+                     ('alignment','correlation',float('inf')),('alignment','delay_samples',True),
+                     ('alignment','delay_samples',1921),('processing','frame_samples',True),
+                     ('processing','rate_hz',44100),('dll','loaded',False),('dll','sha256','0'*64),
+                     ('dll','path','relative/rnnoise.dll'),('dll','abi','stdcall')]
+        for section,key,value in mutations:
+            bad = self.report()
+            bad[section][key] = value
+            with self.subTest(section=section,key=key,value=value), self.assertRaises(ValueError):
+                gate.validate_self_test(bad,self.stage)
+
+    def test_native_fixtures_missing_zero_samples_and_invalid_hashes_fail(self):
+        for key,value in [('samples',0),('samples',True),('input_sha256','bad'),('output_sha256','xyz'*22),
+                          ('peak',float('inf')),('rms',float('nan')),('max_abs_error',-1),
+                          ('passed',False),('finite',False)]:
+            bad = self.report()
+            bad['tests'][0][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                gate.validate_self_test(bad,self.stage)
+        bad = self.report()
+        bad['tests'].pop()
+        with self.assertRaises(ValueError):
+            gate.validate_self_test(bad,self.stage)
+
+    def test_different_dll_path_and_changed_staged_bytes_fail(self):
+        report = self.report()
+        other = self.stage / 'elsewhere.dll'
+        other.write_bytes(self.dll.read_bytes())
+        report['dll']['path'] = str(other)
+        with self.assertRaises(ValueError):
+            gate.validate_self_test(report,self.stage)
+        report = self.report()
+        self.dll.write_bytes(b'EXAMPLE tampered bytes')
+        with self.assertRaises(ValueError):
+            gate.validate_self_test(report,self.stage)
 
     def test_report_strict_json(self):
         for text in ['{"ok":true,"ok":false}', '{"metric":NaN}', '{"metric":Infinity}']:

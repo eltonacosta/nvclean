@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import runpy
+import re
 
 CONTRACT = Path(__file__).resolve().parents[2] / 'windows/contracts'
 CONTRACT_HASHES = {
@@ -48,24 +49,92 @@ def contract_validator(directory=CONTRACT):
     return validator
 
 
-def validate_self_test(report):
-    # Current native Backend report: numeric alignment from a real DLL fixture,
-    # not merely ok/dll_executed labels. Threshold matches calibrate() rejection.
-    required = {'ok','audio_captured','dll_executed','dry_delay_samples',
-                'alignment_correlation','frame_samples','rate_hz'}
-    if not isinstance(report, dict) or set(report) != required:
-        raise ValueError('Incomplete or unknown native self-test report shape')
-    if report['ok'] is not True or report['audio_captured'] is not False or report['dll_executed'] is not True:
-        raise ValueError('Native offline DLL fixture not successful')
-    for name, expected in [('frame_samples', 480), ('rate_hz',48000)]:
-        if type(report[name]) is not int or report[name] != expected:
-            raise ValueError(f'Unexpected self-test {name}')
-    delay = report['dry_delay_samples']
-    correlation = report['alignment_correlation']
-    if type(delay) is not int or not 0 <= delay <= 1920:
-        raise ValueError('Invalid measured dry alignment delay')
-    if type(correlation) not in (int, float) or not math.isfinite(correlation) or not 0.45 <= correlation <= 1:
-        raise ValueError('Weak/nonfinite native alignment correlation')
+def fields(value, required):
+    if not isinstance(value, dict) or set(value) != set(required.split()):
+        raise ValueError('Incomplete or unknown native report fields')
+
+
+def number(value, minimum, maximum):
+    if type(value) not in (int, float) or not math.isfinite(value) or not minimum <= value <= maximum:
+        raise ValueError('Invalid/nonfinite native metric')
+
+
+def sha256_value(value):
+    if not isinstance(value, str) or re.fullmatch(r'[0-9a-fA-F]{64}', value) is None:
+        raise ValueError('Invalid SHA256 metric')
+
+
+def validate_self_test(report, stage):
+    # Proposed Backend report v1; confirm exact native implementation/fixtures
+    # before closing D02. Synthetic Python reports are negative gate probes only.
+    fields(report, 'report_version kind ok engine_version audio_captured dll processing tests alignment')
+    if type(report['report_version']) is not int or report['report_version'] != 1 or report['kind'] != 'rnnoise-real-offline':
+        raise ValueError('Unknown native self-test version/kind')
+    if report['ok'] is not True or report['audio_captured'] is not False:
+        raise ValueError('Native offline fixture did not succeed without capture')
+    if not isinstance(report['engine_version'], str) or not report['engine_version'].strip():
+        raise ValueError('Missing native engine version')
+    dll = report['dll']
+    fields(dll, 'loaded path sha256 abi model exports')
+    if dll['loaded'] is not True or dll['abi'] != 'cdecl' or dll['model'] != 'builtin-default':
+        raise ValueError('Invalid loaded RNNoise ABI/model')
+    sha256_value(dll['sha256'])
+    expected = (stage / 'native/rnnoise.dll').resolve(strict=True)
+    if not isinstance(dll['path'], str) or not Path(dll['path']).is_absolute():
+        raise ValueError('DLL path must be absolute')
+    actual = Path(dll['path']).resolve(strict=True)
+    if actual != expected or actual.is_symlink() or (stage / 'native/rnnoise.dll').is_symlink():
+        raise ValueError('Report DLL is not the exact staged RNNoise DLL')
+    with expected.open('rb') as stream:
+        expected_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if dll['sha256'].lower() != expected_hash:
+        raise ValueError('Reported DLL hash differs from staged bytes')
+    exports = ['rnnoise_get_frame_size','rnnoise_create','rnnoise_process_frame','rnnoise_destroy']
+    if not isinstance(dll['exports'], list) or len(dll['exports']) != 4 or set(dll['exports']) != set(exports):
+        raise ValueError('Missing/duplicate RNNoise ABI exports')
+    processing = report['processing']
+    fields(processing, 'rate_hz frame_samples channels dry_delay_samples')
+    for name, value in [('rate_hz',48000), ('frame_samples',480)]:
+        if type(processing[name]) is not int or processing[name] != value:
+            raise ValueError('Wrong native processing rate/frame')
+    if processing['channels'] != [1,2] or any(type(x) is not int for x in processing['channels']):
+        raise ValueError('Mono and stereo tests required')
+    alignment = report['alignment']
+    fields(alignment, 'measured delay_samples correlation search_max_samples')
+    if alignment['measured'] is not True or type(alignment['search_max_samples']) is not int or alignment['search_max_samples'] != 1920:
+        raise ValueError('Alignment was not measured over agreed search range')
+    delay = alignment['delay_samples']
+    if type(delay) is not int or not 0 <= delay <= 1920 or type(processing['dry_delay_samples']) is not int or processing['dry_delay_samples'] != delay:
+        raise ValueError('Inconsistent measured dry delay')
+    number(alignment['correlation'], 0.45, 1)
+    required_tests = {'alignment-real','bypass-mono-replica','bypass-stereo','wet-scale-mono','wet-scale-stereo'}
+    tests = report['tests']
+    if not isinstance(tests, list) or len(tests) != len(required_tests):
+        raise ValueError('Missing/extra native DSP fixtures')
+    names = set()
+    for test in tests:
+        fields(test, 'name passed samples channels input_sha256 output_sha256 finite max_abs_error peak rms detail')
+        if not isinstance(test['name'], str) or test['name'] not in required_tests or test['name'] in names:
+            raise ValueError('Missing/duplicate native test name')
+        names.add(test['name'])
+        if test['passed'] is not True or test['finite'] is not True:
+            raise ValueError('Native DSP assertion failed')
+        if type(test['samples']) is not int or not 1 <= test['samples'] <= 2**53-1:
+            raise ValueError('Native fixture did not process any samples')
+        if type(test['channels']) is not int or test['channels'] not in (1,2):
+            raise ValueError('Invalid native fixture channels')
+        if test['name'].endswith('stereo') and test['channels'] != 2:
+            raise ValueError('Stereo fixture missing stereo channels')
+        if test['name'] == 'wet-scale-mono' and test['channels'] != 1:
+            raise ValueError('Mono fixture missing mono channel')
+        sha256_value(test['input_sha256'])
+        sha256_value(test['output_sha256'])
+        for name in ('max_abs_error','peak','rms'):
+            number(test[name], 0, sys.float_info.max)
+        if test['rms'] > test['peak'] + 1e-12:
+            raise ValueError('Inconsistent native peak/RMS')
+        if not isinstance(test['detail'], str) or not test['detail'].strip():
+            raise ValueError('Missing native assertion detail')
 
 
 def validate_doctor(report, validator):
@@ -109,7 +178,7 @@ def command(executable, arguments, expected):
 def run(stage):
     validator = contract_validator()
     engine = stage / "nvclean-engine.exe"
-    validate_self_test(report_loads(command(engine, ["self-test", "--json"], 0)))
+    validate_self_test(report_loads(command(engine, ["self-test", "--json"], 0)), stage)
     validate_doctor(report_loads(command(engine, ["doctor", "--json"], 3)), validator)
     # Frozen GUI must construct/destroy Tk and hello/shutdown its engine only.
     command(stage / "nvclean-app.exe", ["--smoke-test"], 0)
