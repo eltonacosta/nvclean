@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <numeric>
 namespace nv {
-Calibration calibrate(NoiseApi& api){
+Calibration calibrate(NoiseApi& api,std::vector<float>*fixture_input,std::vector<float>*fixture_output){
     constexpr unsigned count=frame*80;
     std::vector<float> in(count),out(count);
     std::uint32_t seed=0x94d3a7b1;
@@ -23,6 +23,8 @@ Calibration calibrate(NoiseApi& api){
         if(c>best){second=best;best=c;lag=d;}else second=std::max(second,c);
     }
     if(best<0.45||best-second<0.025)throw Error("E_RNNOISE_ABI","DSP alignment fixture is weak or ambiguous; refusing unaligned dry/wet");
+    if(fixture_input)*fixture_input=std::move(in);
+    if(fixture_output)*fixture_output=std::move(out);
     return {lag,best};
 }
 Dsp::Dsp(NoiseApi&a,unsigned c,unsigned o,unsigned d):api_(a),channels_(c),output_channels_(o),delay_(d){

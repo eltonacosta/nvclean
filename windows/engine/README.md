@@ -75,6 +75,10 @@ Windows CTest inclui persistência isolada, self-test DLL real e, quando Python3
 é encontrado, testes stdio/EOF/pipe saturado sem abrir áudio. Não marcar esses
 testes como passados sem executá-los no Windows com DLL empacotada.
 
+Relatório real self-test v1, evidência de origem/hash DLL e gate CI estrito:
+`SELF_TEST.md` e `tests/validate_self_test_report.py`. `{ok:true}` sozinho é
+rejeitado; cinco fixtures reais e respectivas medidas são obrigatórias.
+
 Pontos ainda exigem revisão/validação e podem requerer ajuste antes do aceite:
 
 - Critério de CABLE é deliberadamente conservador (endpoint/interface/container),

@@ -36,6 +36,8 @@ void check(HRESULT hr,const char* context);
 std::wstring wide(const std::string& s);
 std::string utf8(const std::wstring& s);
 std::filesystem::path executable_dir();
+std::string sha256(const void*data,std::size_t size);
+json real_self_test();
 std::vector<Device> enumerate();
 class Rnnoise final:public NoiseApi {
     HMODULE module_=nullptr;
@@ -50,6 +52,7 @@ public:
     void*create()override{return create_(nullptr);}
     void destroy(void*s)noexcept override{destroy_(s);}
     void process(void*s,float*out,const float*in)override{process_(s,out,in);}
+    json identity()const;
 };
 class ConfigFile {
     std::filesystem::path path_;

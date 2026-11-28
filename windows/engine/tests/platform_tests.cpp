@@ -6,6 +6,7 @@ int main(){
     using namespace nv;
     auto root=std::filesystem::temp_directory_path()/("nvclean-platform-test-"+std::to_string(GetCurrentProcessId()));
     try{
+        if(sha256("abc",3)!="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")throw std::runtime_error("SHA256 known vector");
         std::filesystem::create_directory(root);
         auto path=root/"config.json";
         ConfigFile file(path);json warnings=json::array();

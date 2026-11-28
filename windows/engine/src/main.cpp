@@ -311,13 +311,8 @@ int main(int argc,char**argv){
         if(command=="serve"&&option=="--stdio")return nv::serve();
         if(option!="--json"||!(command=="devices"||command=="doctor"||command=="self-test"))return 2;
         if(command=="self-test"){
-            try{
-                Rnnoise library;auto c=calibrate(library);
-                Dsp dsp(library,2,2,c.delay);dsp.target(1);
-                std::array<float,960> in{},out{};
-                for(unsigned k=0;k<12;++k){for(unsigned i=0;i<frame;++i){in[i*2]=0.1f*std::sin(0.137f*(i+k*frame));in[i*2+1]=0.08f*std::sin(0.231f*(i+k*frame));}if(!dsp.process(in.data(),out.data()))throw Error("E_RNNOISE_ABI","Real DSP stereo fixture failed");}
-                std::cout<<json{{"ok",true},{"audio_captured",false},{"dll_executed",true},{"dry_delay_samples",c.delay},{"alignment_correlation",c.correlation},{"frame_samples",480},{"rate_hz",48000}}.dump()<<'\n';return 0;
-            }catch(const Error&e){std::cout<<json{{"ok",false},{"audio_captured",false},{"error",e.value()}}.dump()<<'\n';return 3;}
+            auto report=real_self_test();std::cout<<report.dump()<<'\n';
+            return report["ok"].get<bool>()?0:report.contains("error")&&report["error"]["code"]=="E_INTERNAL"?1:3;
         }
         Apartment apartment;
         if(command=="devices"){

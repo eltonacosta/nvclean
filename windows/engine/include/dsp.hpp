@@ -11,7 +11,7 @@ struct NoiseApi {
 };
 struct Calibration {unsigned delay=0;double correlation=0;};
 // Synthetic deterministic fixture, never captures audio. Reject ambiguous results.
-Calibration calibrate(NoiseApi& api);
+Calibration calibrate(NoiseApi& api,std::vector<float>*fixture_input=nullptr,std::vector<float>*fixture_output=nullptr);
 class Dsp {
     NoiseApi& api_;
     std::array<void*,2> states_{};

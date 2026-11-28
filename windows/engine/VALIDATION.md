@@ -82,3 +82,27 @@ Não houve captura/gravação, processo persistente, serviço, porta, driver, se
 push/PR/merge/tag/Release/deploy. Cache de download/build/logs permanece no
 diretório próprio de ferramentas; fixtures temporárias de teste Linux removidas
 pelo teste. Não houve mudanças nas árvores Linux ou checkout base.
+
+## Adendo: gate self-test real v1
+
+Pedido adicional CI implementado após o commit base: `SELF_TEST.md` documenta
+shape exato. self-test agora inclui origem absoluta/hash SHA256 do arquivo DLL
+real carregado, exports/ABI/modelo, delay medido/correlação e5 fixtures com hashes,
+finitude/peak/RMS/comparação de escala/bypass contra referência independente.
+Gate `tests/validate_self_test_report.py` compara hash/origem com DLL do staging,
+exige5 testes e rejeita sucesso mínimo ou fixtures inválidas. Não é atestação
+contra executável malicioso e não substitui execução Windows do binário revisado.
+
+```bash
+python3 -B -m unittest discover -s windows/engine/tests -p 'test_self_test_report.py' -v
+```
+
+Resultado:2 testes passaram, com casos negativos de `{ok:true}` sozinho,
+hash/evidência ausente, fixture falha/omitida, escala errada, NaN/silêncio.
+São **fixtures fictícias do validador**, não resultado DSP. Rebuild Linux+CTest
+1/1/216105 assertions novamente passou. Cross-build Windows completo novamente
+passou sem warnings, incluindo CNG/bcrypt e self_test.cpp. SHA256 atual EXE
+`3f5cb3e3318ead48e74483f1467897a7b656e4f6f4a7f73b93b816c7f8284ac9`
+(substitui hash anterior). Import adicional bcrypt.dll/System32.
+Self-test real DLL, hash CNG e teste vetor conhecido SHA256 Windows foram apenas
+compilados, **não executados**. Nenhum áudio/Windows real autorizado ou usado.
