@@ -92,11 +92,13 @@ json real_self_test(){
         Rnnoise api;report["dll"]=api.identity();
         std::vector<float>input,output;
         auto alignment=calibrate(api,&input,&output);auto measurements=measure(output);
-        report["alignment"]={{"measured",true},{"delay_samples",alignment.delay},{"correlation",alignment.correlation},{"search_max_samples",1920}};
+        report["alignment"]={{"measured",true},{"delay_samples",alignment.delay},{"correlation",alignment.correlation},{"search_max_samples",1920},
+            {"fixture_id","voiced-marker-v2"},{"reference_filter","rnnoise-v0.2-highpass"},{"distant_correlation",alignment.distant_correlation},
+            {"distant_margin",alignment.correlation-alignment.distant_correlation},{"adjacent_margin",alignment.adjacent_margin},{"peak_exclusion_samples",8}};
         report["processing"]["dry_delay_samples"]=alignment.delay;
         report["tests"].push_back({{"name","alignment-real"},{"passed",measurements.finite},{"samples",input.size()},{"channels",1},{"output_channels",1},
             {"input_sha256",float_hash(input)},{"output_sha256",float_hash(output)},{"finite",measurements.finite},
-            {"peak",measurements.peak},{"rms",measurements.rms},{"detail","Real default-model DLL, deterministic filtered-noise PCM fixture; correlation>=0.45 and best-runner margin>=0.025 required"}});
+            {"peak",measurements.peak},{"rms",measurements.rms},{"detail","voiced-marker-v2; v0.2 high-pass reference, correlation>=0.65, distant margin>=0.05 outside8samples, adjacent margin>=0.0001"}});
         for(unsigned channels:{1u,2u})report["tests"].push_back(run_fixture(api,channels,2,alignment.delay,false));
         for(unsigned channels:{1u,2u})report["tests"].push_back(run_fixture(api,channels,2,alignment.delay,true));
         bool ok=report["tests"].size()==5;

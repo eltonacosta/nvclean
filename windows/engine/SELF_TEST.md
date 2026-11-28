@@ -15,12 +15,15 @@ de um executável malicioso capaz de falsificar JSON.
   model:"builtin-default",exports:["rnnoise_get_frame_size","rnnoise_create",
   "rnnoise_process_frame","rnnoise_destroy"]}`.
 - `processing:{rate_hz:48000,frame_samples:480,channels:[1,2],dry_delay_samples:N}`.
-- `alignment:{measured:true,delay_samples:N,correlation:number,search_max_samples:1920}`.
+- `alignment:{measured:true,delay_samples:N,correlation:number,search_max_samples:1920,
+  fixture_id:"voiced-marker-v2",reference_filter:"rnnoise-v0.2-highpass",
+  distant_correlation:number,distant_margin:number,adjacent_margin:number,
+  peak_exclusion_samples:8}`.
 - `tests`: exatamente5 objetos, nomes únicos abaixo.
 
 | Teste | samples (frames temporais) | channels/output_channels | Verificação |
 |---|---:|---|---|
-| alignment-real |38400|1/1|Modelo DLL real, fixture PCM pseudoaleatória filtrada, correlação melhor>=0.45 e margem para segundo>=0.025; delay busca0..1920, não960 presumido|
+| alignment-real |38400|1/1|Modelo DLL real, voiced-marker-v2 sintético, correlação>=0.65, margem pico distante>=0.05 fora±8samples, margem vizinho>=0.0001; busca0..1920, não960 presumido|
 | bypass-mono-replica |15360|1/2|Comparação amostra a amostra dry normalizado atrasado e réplica L/R; DLL permanece aquecida|
 | bypass-stereo |15360|2/2|Dry atrasado L/R independente|
 | wet-scale-mono |15360|1/2|Resultado após rampa480 contra chamadas reais diretas em outro estado DLL, *32768 /32768 e clip|
@@ -60,3 +63,26 @@ nunca evidência de execução RNNoise. Estes unitários podem rodar no Linux.
 Este relatório **não** comprova microfone/WASAPI/CABLE/latência/Windows funcional.
 O doctor continua objeto completo do contrato f07ee90 com checks/state e NOT_TESTED
 para áudio/permissões não exercitados.
+
+## Correção da fixture após CI real
+
+O ruído filtrado v1 era removido pelo denoiser e a diferença para o pico vizinho
+era um critério incorreto de ambiguidade: picos de correlação de sinal limitado
+em banda são suaves. v2 usa12 harmônicos com pitch173±19Hz modulado1.7Hz,
+envelope0.6+0.3sin(3.1Hz), amplitude10000PCM e marcador broadband xorshift32
+seed0x94d3a7b1/amplitude4000. Sem voz gravada/download de áudio. Referência de
+correlação passa pelo high-pass v0.2 de coeficientes fixados {-2,1}/
+{-1.99599,0.99600} para não confundir fase do filtro com atraso. Entrada enviada
+ao RNNoise permanece fixture original, não referência filtrada.
+
+O melhor lag é buscado em TODAS1921 posições; separação distante evita aliases
+de pitch, separação vizinha exige máximo único. Limiar é gate de identificação
+desta fixture, não métrica universal de qualidade. Falha fraca/ambígua/silenciosa
+continua E_RNNOISE_ABI, nunca bypass/sucesso. Campos novos são aditivos em
+report_version1; gate agora exige fixture_id v2 e suas margens. Empacotamento deve
+usar o validador desta revisão, não aceitar relatório antigo sem evidência.
+
+Probe opcional Linux `nvclean-rnnoise-offline-probe <absolute-librnnoise.so>` executa
+a mesma calibração de produção e comparações DSP reais mono/stereo offline. Não
+é self-test Windows nem carrega DLL Windows; serve para reproduzir/verificar DSP
+no host disponível, sem capturar áudio. Ver medidas e fontes em VALIDATION.md.

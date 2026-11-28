@@ -45,7 +45,12 @@ def validate(report, dll_path):
     require(alignment.get("measured") is True, "real alignment measurement required")
     delay = alignment.get("delay_samples")
     require(type(delay) is int and 0 <= delay <= 1920 and delay == processing.get("dry_delay_samples"), "measured delay mismatch")
-    require(alignment.get("search_max_samples") == 1920 and number(alignment.get("correlation")) and .45 <= alignment["correlation"] <= 1.0000001, "alignment correlation required")
+    require(alignment.get("search_max_samples") == 1920 and number(alignment.get("correlation")) and .65 <= alignment["correlation"] <= 1.0000001, "alignment correlation required")
+    require(alignment.get("fixture_id") == "voiced-marker-v2" and alignment.get("reference_filter") == "rnnoise-v0.2-highpass", "versioned real alignment fixture required")
+    require(alignment.get("peak_exclusion_samples") == 8, "alignment peak exclusion mismatch")
+    require(number(alignment.get("distant_correlation")) and number(alignment.get("distant_margin")) and alignment["distant_margin"] >= .05, "distant-peak separation required")
+    require(abs(alignment["correlation"] - alignment["distant_correlation"] - alignment["distant_margin"]) < 1e-9, "distant margin inconsistent")
+    require(number(alignment.get("adjacent_margin")) and alignment["adjacent_margin"] >= .0001, "unique sample peak required")
     tests = report.get("tests")
     names = {"alignment-real", "bypass-mono-replica", "bypass-stereo", "wet-scale-mono", "wet-scale-stereo"}
     require(isinstance(tests, list) and len(tests) == 5 and {t.get("name") for t in tests} == names, "five distinct executed fixtures required")

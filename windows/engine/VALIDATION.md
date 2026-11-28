@@ -198,3 +198,74 @@ Rebuild final: CTest2/2 passou/core216118assertions; Python gate2/2 passou;
 cross-build todos targets passou, busca de warning/error sem matches (grep exit1
 significa ausência de matches, não falha do build). SHA256EXE atual
 `190e5ce089a2f3e562c6b164e74d21ac51b65186e5e67822e2ffe61290b39213`.
+
+## Adendo: falhas do CI real — calibração e fechamento de pipe
+
+Log fornecido em Shared/Transfers/e4fa34fd-be3c-4258-8b6f-4337a5bcbeb0/pasted-text.txt
+foi lido: build UCRT64 completo,3/5CTest passaram, fixture de calibração recusou
+DLL real carregada e stdio finalmente levantou EINVAL no fechamento de stdin.
+Não tratei o CI anterior como sucesso completo.
+
+### Reprodução DSP real disponível (Linux ARM64, offline)
+
+RNNoise fonte oficial obtido em diretório próprio por git e fixado ao commit
+`904a876dce1f9ab8860c0a5000ed151f9f6eef58`. Modelo oficial baixado HTTPS, SHA256
+**revalidado** `4ac81c5c0884ec4bd5907026aaae16209b7b76cd9d7f71af582094a2f98f4b43`;
+lista de tar inspecionada e somente src/rnnoise_data.c/h extraídos. Nenhum .pth
+executado, script download_model/autogen não executado. Compilação manual somente
+fontes C listadas em Makefile.am. A versão pinada omite os_support.h em ARM64;
+header local de compatibilidade define apenas OPUS_CLEAR via memset, usado por
+vec_neon.h. Não altera inferência/modelo/matemática e não integra o produto Windows.
+GCC cc1 ausente foi resolvido com pacote Ubuntu cpp-13-aarch64-linux-gnu baixado/
+verificado/extrato no sysroot próprio, sem instalar globalmente.
+
+```bash
+# No diretório próprio nvclean-build-tools; T/PATH/LD_LIBRARY_PATH como acima.
+aarch64-linux-gnu-gcc-13 --sysroot="$T/sysroot" -L/usr/lib/aarch64-linux-gnu \
+  -O2 -fPIC -shared -I rnnoise-native -I rnnoise-source/include -I rnnoise-source/src \
+  rnnoise-source/src/{denoise,rnn,pitch,kiss_fft,celt_lpc,nnet,nnet_default,parse_lpcnet_weights,rnnoise_data,rnnoise_tables}.c \
+  -lm -o rnnoise-native/librnnoise.so
+cmake --build "$T/build-native" --target nvclean-rnnoise-offline-probe -j2
+"$T/build-native/nvclean-rnnoise-offline-probe" "$T/rnnoise-native/librnnoise.so"
+```
+
+SHA256 .so executada `f57693f022c2d86e8a6269bdeb599a7cb02879c6cce8e84215ed04e911464772`.
+Probe de produção calibrate/Dsp, **não fake**: fixture voiced-marker-v2 delay
+**medido960**, correlação0.9302013699333559, pico distante0.8022328574261349,
+margem distante0.12796851250722097, margem vizinho0.001917026586295667.
+Comparações bypass mono→stereo/stereo e wet mono→stereo/stereo contra referência
+direta independente real: max_abs_error0, RMS respectivamente0.137607/0.137531 e
+0.137154/0.137061, finitos. Medidas da fixture offline, não ganho/qualidade/latência.
+
+Causa: rede suprime ruído da fixture anterior; sinal denoised é limitado em banda
+e pico vizinho não é alias independente. Corrigida fixture com harmônicos
+sintéticos/pitch/envelope modulados+marcador pseudoaleatório e referência highpass
+v0.2 sem atraso artificial. Busca completa0..1920; gate corr>=.65, diferença fora
+±8samples>=.05, diferença vizinho>=.0001. Não fixou delay960 nem apenas reduziu
+limiar até passar ruído. Casos fake delay480, silêncio/NaN reforçam busca/recusa.
+SELF_TEST.md e validador exigem fixture_id/margens novas aditivas em report_version1.
+
+### Pipe e regressões
+
+close_exited_pipe tolera somente EINVAL/EPIPE/EBADF **após wait/kill+wait**; EACCES
+e outros erros continuam falhando. Asserções de processo stalled (returncode!=0,
+prazo<10s) e snapshots não mudaram. Teste portable injeta erros de close; não
+equivale a reproduzir handle Windows real.
+
+```bash
+python3 -B -m unittest discover -s windows/engine/tests -p 'test_*.py' -v
+cmake --build "$T/build-native" -j2
+ctest --test-dir "$T/build-native" -V
+cmake --build "$T/build-win64" -j2
+```
+
+Resultados: Python4/4 passou; CTest Linux2/2 passou/core216121assertions; probe
+RNNoise real acima passou; cross-build Windows todos targets sem warnings.
+SHA256 EXE cruzado atual `f568db5fd7783c5fd3c9a251cc8464f4d6176614be712e7c0ce9d64ba14ee2d5`.
+Logs/probe/fontes/modelo/cache ficam no diretório próprio de ferramentas. Nenhum
+processo persistente/captura/gravação/driver/push/PR/merge/produção foi realizado.
+
+**Limites:** não executei DLL Windows/UCRT64, CTest completo Windows, pipe real
+Win32, self-test.exe/doctor.exe nem áudio real. A evidência adicional é RNNoise
+real **Linux ARM64**, não passa o gate Windows automaticamente. Integrador deve
+repetir CI/validador atualizado e revisão/QA antes de aprovar publicação.

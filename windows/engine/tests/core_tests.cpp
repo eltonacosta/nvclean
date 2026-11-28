@@ -15,12 +15,12 @@ void expect(bool x,const char*message){++assertions;if(!x)throw std::runtime_err
 template<class F>void error(F f,const char*code){try{f();throw std::runtime_error("Expected error was not thrown");}catch(const nv::Error&e){expect(e.code==code,"Unexpected error code");}}
 struct FakeNoise: nv::NoiseApi {
     struct State{std::array<float,960>history{};unsigned position=0;};
-    unsigned created=0,destroyed=0,processed=0;bool nan=false;
+    unsigned created=0,destroyed=0,processed=0,delay=960;bool nan=false,mute=false;
     void*create()override{++created;return new State;}
     void destroy(void*s)noexcept override{++destroyed;delete static_cast<State*>(s);}
     void process(void*ptr,float*out,const float*in)override{
         ++processed;auto&s=*static_cast<State*>(ptr);
-        for(unsigned i=0;i<480;++i){float x=in[i];out[i]=nan?std::numeric_limits<float>::quiet_NaN():s.history[s.position];s.history[s.position]=x;s.position=(s.position+1)%960;}
+        for(unsigned i=0;i<480;++i){float x=in[i];out[i]=nan?std::numeric_limits<float>::quiet_NaN():mute?0:s.history[s.position];s.history[s.position]=x;s.position=(s.position+1)%delay;}
     }
 };
 void protocol(){
@@ -81,6 +81,9 @@ void fifo(){
 void dsp(){
     using namespace nv;FakeNoise api;
     auto c=calibrate(api);expect(c.delay==960&&c.correlation>.99,"fake calibration not a real RNNoise proof");
+    api.delay=480;expect(calibrate(api).delay==480,"alignment searches lag rather than accepting hard-coded960");api.delay=960;
+    api.mute=true;error([&]{calibrate(api);},"E_RNNOISE_ABI");api.mute=false;
+    api.nan=true;error([&]{calibrate(api);},"E_RNNOISE_ABI");api.nan=false;
     {
         Dsp d(api,1,2,c.delay);std::array<float,480>in{};std::array<float,960>out{};
         std::fill(in.begin(),in.end(),.25f);

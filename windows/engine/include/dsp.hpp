@@ -9,7 +9,10 @@ struct NoiseApi {
     virtual void destroy(void*) noexcept=0;
     virtual void process(void*,float* out,const float* in)=0;
 };
-struct Calibration {unsigned delay=0;double correlation=0;};
+struct Calibration {
+    unsigned delay=0;
+    double correlation=0,distant_correlation=0,adjacent_margin=0;
+};
 // Synthetic deterministic fixture, never captures audio. Reject ambiguous results.
 Calibration calibrate(NoiseApi& api,std::vector<float>*fixture_input=nullptr,std::vector<float>*fixture_output=nullptr);
 class Dsp {

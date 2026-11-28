@@ -44,7 +44,7 @@ Somente `start`, `mic` e reconexões de sessão previamente iniciada abrem strea
 diagnóstico textual vai para stderr. One-shots JSON não têm envelope/id.
 
 DLL: caminho absoluto, busca só `native`/System32, quatro exports cdecl e frame480;
-modelo padrão `create(NULL)`. A fixture de alinhamento usa ruído sintético filtrado,
+modelo padrão `create(NULL)`. A fixture de alinhamento usa voiced-marker-v2 sintético,
 busca atraso 0..1920 por correlação e recusa resultado fraco/ambíguo. Portanto não
 codifica 960 como se estivesse medido; snapshot inicial informa 0 (ainda não medido).
 Não há modelo externo nem caminho DLL fornecido por request.
@@ -112,7 +112,9 @@ Pontos ainda exigem revisão/validação e podem requerer ajuste antes do aceite
 - Startup DLL/correlação roda na inicialização de Session; cleanup pode esperar
   essa operação CPU-bound. O alvo2s/timeout4s ainda precisa medição no Windows.
 - Sem teste de máscara multicanal exótica, permissão, ocupado, suspend/resume,
-  driver real, delay/correlação real, latência ou drift de hardware30min.
+  driver real, delay/correlação da DLL Windows, latência ou drift de hardware30min.
+  RNNoise v0.2 real em biblioteca Linux ARM64 foi exercitado offline após falha
+  CI da fixture anterior; medidas não certificam DLL/toolchain Windows.
 - Cross-build local usa MinGW/MSVCRT apenas para checar compilação/link. Não
   substitui build UCRT64/Windows11x64 do workflow, instalador nem revisão independente.
 

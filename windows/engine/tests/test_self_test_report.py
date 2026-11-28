@@ -19,7 +19,9 @@ class ReportGateTests(unittest.TestCase):
                           dll=dict(loaded=True, path=str(dll.resolve()), sha256=checksum,
                                    abi="cdecl", model="builtin-default", exports=["rnnoise_get_frame_size", "rnnoise_create", "rnnoise_process_frame", "rnnoise_destroy"]),
                           processing=dict(rate_hz=48000, frame_samples=480, channels=[1, 2], dry_delay_samples=960),
-                          alignment=dict(measured=True, delay_samples=960, correlation=.8, search_max_samples=1920), tests=[])
+                          alignment=dict(measured=True, delay_samples=960, correlation=.8, search_max_samples=1920,
+                                         fixture_id="voiced-marker-v2", reference_filter="rnnoise-v0.2-highpass",
+                                         peak_exclusion_samples=8, distant_correlation=.7, distant_margin=.1, adjacent_margin=.001), tests=[])
             for name in ("alignment-real", "bypass-mono-replica", "bypass-stereo", "wet-scale-mono", "wet-scale-stereo"):
                 report["tests"].append(dict(name=name, passed=True, finite=True,
                     samples=38400 if name == "alignment-real" else 15360, channels=2 if name.endswith("stereo") else 1,
@@ -30,7 +32,9 @@ class ReportGateTests(unittest.TestCase):
             negatives = [dict(ok=True)]
             for path, value in [(('dll', 'loaded'), False), (('dll', 'sha256'), '0'*64),
                                 (('alignment', 'measured'), False), (('alignment', 'correlation'), .1),
-                                (('processing', 'rate_hz'), 44100), (('processing', 'dry_delay_samples'), 480)]:
+                                (('processing', 'rate_hz'), 44100), (('processing', 'dry_delay_samples'), 480),
+                                (('alignment', 'distant_margin'), .001), (('alignment', 'adjacent_margin'), 0),
+                                (('alignment', 'fixture_id'), 'filtered-noise-v1')]:
                 bad = copy.deepcopy(report)
                 bad[path[0]][path[1]] = value
                 negatives.append(bad)

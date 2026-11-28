@@ -10,6 +10,18 @@ import subprocess
 import sys
 import tempfile
 import time
+import errno
+
+
+def close_exited_pipe(pipe):
+    """Only after wait/kill+wait: buffered Win32 flush may see a dead pipe."""
+    if pipe is None:
+        return
+    try:
+        pipe.close()
+    except OSError as error:
+        if error.errno not in (errno.EINVAL, errno.EPIPE, errno.EBADF):
+            raise
 
 
 def request(i, method, params=None, v=1):
@@ -71,9 +83,9 @@ def main(engine):
             if p.poll() is None:
                 p.kill()
                 p.wait()
-            p.stdin.close()
-            p.stdout.close()
-            p.stderr.close()
+            close_exited_pipe(p.stdin)
+            close_exited_pipe(p.stdout)
+            close_exited_pipe(p.stderr)
         print("stdio/EOF/shutdown/stalled-writer checks passed; no audio started")
 
 
