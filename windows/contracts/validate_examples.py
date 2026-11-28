@@ -183,7 +183,7 @@ def main():
             raise ValueError(f"{label}: disagreement with jsonschema")
         count += 1
 
-    for filename, expected in (("valid.ndjson", True), ("invalid.ndjson", False)):
+    for filename, expected in (("valid.ndjson", True), ("invalid.ndjson", False), ("invalid-states.ndjson", False)):
         for index, line in enumerate((ROOT / "examples" / filename).read_text(encoding="utf-8").splitlines(), 1):
             if len(line.encode("utf-8")) > 65536:
                 raise ValueError(f"{filename}:{index}: oversized fixture")
@@ -262,9 +262,75 @@ def main():
     bad["error"]["hresult"] = -2004287484
     check(bad, False, "HRESULT must be hex string or null")
 
+    # R-01: schema validity alone cannot guarantee total UTF-8 wire length.
+    # Pure reference serialization/overflow policy, not production engine code.
+    def wire_bytes(value):
+        return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+
+    def bounded_response(value, state):
+        if len(wire_bytes(value)) <= 65536:
+            return value
+        fallback = {
+            "v": 1, "id": value["id"], "ok": False,
+            "error": {"code": "E_INTERNAL", "message": "Response exceeds 65536 UTF-8 bytes.", "retryable": False, "hresult": None},
+            "state": state,
+        }
+        if len(wire_bytes(fallback)) > 65536:
+            raise ValueError("Internal invariant broken: even fallback cannot fit")
+        return fallback
+
+    devices = copy.deepcopy(sample_devices)
+    device = copy.deepcopy(devices["capture"][0])
+    devices["capture"] = [dict(device, id=str(i) + "x" * (4096 - len(str(i)))) for i in range(17)]
+    devices["render"] = []
+    oversized = {"v": 1, "id": 92, "ok": True, "result": devices}
+    check(oversized, True, "17 endpoints are structurally valid before byte gate")
+    if len(wire_bytes(oversized)) <= 65536:
+        raise ValueError("R-01 probe did not exceed byte limit")
+    fallback = bounded_response(oversized, sample_state)
+    check(fallback, True, "bounded response fallback")
+    if fallback["id"] != oversized["id"] or fallback["state"] != sample_state or "result" in fallback:
+        raise ValueError("Overflow fallback must preserve id/full state, not partial devices")
+    if len(oversized["result"]["capture"]) != 17:
+        raise ValueError("Device list silently mutated/truncated")
+
+    # Maximum escaping (6 bytes per control character), maximum IDs, six
+    # distinct warnings, snapshot error and envelope error simultaneously.
+    max_state = copy.deepcopy(sample_state)
+    max_state.update(phase="waiting_device", available=False, enabled=False,
+                     source_connected=False, output_connected=False,
+                     mic_id="\x01" * 4096, output_id="\x02" * 4096,
+                     revision=9007199254740991, effect_requested=True,
+                     intensity=0.9999999999999999)
+    max_state["processing"]["dry_delay_samples"] = 9007199254740991
+    max_state["formats"].update(capture_mix_rate_hz=9007199254740991, render_mix_rate_hz=9007199254740991)
+    max_state["metrics"].update(queued_ms=9007199254740991, underruns=9007199254740991,
+                               overruns=9007199254740991, discontinuities=9007199254740991,
+                               clock_adjust_ppm=-0.0000000000000001)
+    max_state["error"] = {"code": "E_CLOCK_ADJUST_UNSUPPORTED", "message": "\x03" * 128, "retryable": False, "hresult": "0xFFFFFFFF"}
+    warning_codes = SCHEMA["$defs"]["warning"]["properties"]["code"]["enum"]
+    max_state["warnings"] = [{"code": code, "message": "\x04" * 128} for code in warning_codes]
+    max_fallback = bounded_response(dict(oversized, id=9007199254740991), max_state)
+    check(max_fallback, True, "maximum escaped fallback snapshot")
+    max_bytes = len(wire_bytes(max_fallback))
+    for path, replacement in ((("error", "message"), "x" * 129), (("warnings",), max_state["warnings"] + [max_state["warnings"][0]])):
+        bad = copy.deepcopy(max_state)
+        target = bad
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = replacement
+        check({"v": 1, "id": 93, "ok": False, "error": max_fallback["error"], "state": bad}, False, "unbounded snapshot diagnostic")
+    # Non-ASCII valid Unicode may be four bytes per codepoint, still bounded.
+    unicode_state = copy.deepcopy(max_state)
+    unicode_state["mic_id"] = "\U0001f3a4" * 4096
+    unicode_state["output_id"] = "\U0001f3a4" * 4096
+    check(bounded_response(oversized, unicode_state), True, "maximum Unicode IDs")
+    count += 4  # overflow, identity, unchanged enumeration, maximum-byte assertions
+
     print(f"PASS: {count} example/subset checks; local refs and keywords inspected.")
+    print(f"Wire probes: devices={len(wire_bytes(oversized))} bytes; maximum escaped fallback={max_bytes} bytes <=65536.")
     print("jsonschema draft validation: " + ("PASS" if reference else "NOT RUN (package absent; no installation attempted)."))
-    print("No audio, Windows runtime, build, independent review, or product acceptance tested.")
+    print("No audio, Windows runtime, blocked stdout/cancellation, build, independent review, or product acceptance tested.")
     return 0
 
 

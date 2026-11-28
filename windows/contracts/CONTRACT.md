@@ -50,7 +50,8 @@ mas não anunciam áudio disponível; `reconnect` tenta somente os IDs escolhido
 - `toggle`: decide no motor serializado, não na GUI por status antigo.
 - `stop`: fecha áudio, limpa pedido ON e mix, preserva seleção/último positivo;
   motor continua respondendo. Idempotente quando parado.
-- `shutdown`: faz stop, responde snapshot `idle` completo, flush e encerra.
+- `shutdown`: faz stop, tenta responder snapshot `idle` completo com prazo
+  limitado de escrita (abaixo) e encerra; entrega não é garantida se pipe falhar.
   EOF/Ctrl+C também fazem cleanup, sem resposta inventada para EOF.
 - Abrir novamente começa `idle`, `effect_requested=false`, `intensity=0`.
   `start` bem-sucedido sempre volta a bypass, sem restaurar ON.
@@ -74,6 +75,33 @@ Resposta: `{v:1,id:N,ok:true,result:...}` ou
 Não adicionar `method` à resposta. Tipo de result é determinado pelo método
 do request correspondente; esta associação é semântica, fora do schema isolado.
 Mutadores devolvem **snapshot inteiro**, nunca só booleano/ack.
+O limite de 65.536 bytes vale para **toda linha de saída**, não apenas requests
+nem cada dispositivo. Serializar primeiro em memória, medir bytes UTF-8 antes
+de enfileirar/escrever e não emitir JSON parcial. Saída compacta, sem indentação,
+sem escapes Unicode desnecessários (Unicode válido direto; controles/aspas/barra
+invertida escapados), números em representação round-trip curta de no máximo
+24 caracteres. Rejeitar surrogates isolados. Não encurtar IDs de endpoints.
+
+Se uma resposta inteira (inclusive devices/doctor) exceder o limite, substituí-la
+por envelope **mesmo id**, ok=false, error.code=`E_INTERNAL`, message exata
+`Response exceeds 65536 UTF-8 bytes.`, retryable=false, hresult=null e **snapshot
+completo atual**. Não adicionamos novo error code. Não truncar lista de devices,
+checks ou JSON silenciosamente; o cliente recebe falha explícita, sem resultado
+parcial. Mutação já aplicada não é desfeita pela falha de serialização; state
+reporta o resultado efetivo. One-shots devices/doctor não têm id: nessa falha
+imprimem o objeto doctor completo, ok=false, um check error E_INTERNAL com o
+mesmo detalhe e snapshot atual, exit 1, sem envelope RPC inventado.
+
+Para garantir que o fallback caiba, schema limita message de error/warning a
+128 caracteres Unicode e warnings a 6 (um por code); texto geral a 256;
+IDs a 4096; contadores/taxas/dry_delay_samples/queued_ms a 2^53-1. Gerar mensagens
+diagnósticas concisas, sem concatenar ID/path/stack ilimitado, e agregar avisos
+repetidos por code, não descartar categorias. São exatamente seis categorias
+de warning. Com serialização acima, até dois IDs de 4096 controles escapados,
+seis warnings máximos, error no snapshot e error no envelope cabem em 65.536
+bytes (sondagem no validador). Erro de tamanho do envelope não torna por si só
+snapshot.error uma falha de áudio. State events também passam pelo limite;
+violação interna que impeça até fallback exige cleanup e saída 1, não JSON cortado.
 `ok` de resposta significa que a operação foi atendida; `doctor.result.ok`
 é a saúde do diagnóstico e pode ser false numa resposta `ok:true`.
 
@@ -117,6 +145,8 @@ intensity > 0`. OFF saudável: available=true, enabled=false, intensity=0.
 Pedido de efeito mantém intensidade positiva durante waiting_device, mas
 enabled=false. `idle`/`error` não mantêm streams. `waiting_device` pode manter
 render emitindo silêncio; cabo ausente implica parar captura também.
+Schema impõe explicitamente idle→effect_requested=false/intensity=0 e
+output_connected=false→source_connected=false, inclusive durante reconexão.
 
 `processing.channels` é 1 ou 2 (valor inicial 1 antes da seleção);
 dry_delay_samples inicialmente **960, hipótese a validar**. Taxas de endpoint
@@ -237,6 +267,25 @@ worker acorda, Stop/Reset, Release COM/buffers/eventos/RNNoise, join e exit
 (alvo 2 s). GUI espera 3 s, termina só seu job se necessário e mostra falha.
 EOF cancela áudio imediatamente. Nenhum serviço, processo neto ou órfão.
 
+Writer usa I/O cancelável (overlapped ou thread dedicada cujo WriteFile síncrono
+possa ser cancelado com CancelSynchronousIo). Prazo absoluto máximo **1 s por
+linha desde o início da tentativa**, não renovado por progresso parcial;
+fila de saída limitada a 16 linhas/1 MiB e nunca aguardada pelo worker de áudio.
+Esse limite inclui a linha em escrita; respostas não podem ser descartadas
+silenciosamente. Pipe quebrado,
+prazo vencido ou overflow irrecuperável da fila obrigatória: sinalizar parada
+imediata do áudio, cancelar I/O pendente, limpar recursos e sair 1; meter pode
+ser descartado antes disso. Nunca esperar o leitor indefinidamente.
+Em shutdown/EOF, cleanup de áudio é prioritário e não depende de flush:
+resposta shutdown só é tentada se o canal ainda estiver saudável, sujeita ao
+mesmo prazo (inclusive um write anterior já em curso). Em EOF não se acrescenta
+resposta. Cancelar writer bloqueado e join com prazo, respeitando os 2 s de
+saída do motor e 3 s de proteção do Job Object. Uma escrita parcial seguida
+de cancelamento torna o canal inutilizável: fechar, não concatenar fallback
+na linha parcial nem alegar entrega. Em stdout saturado, encerramento limpo
+de áudio pode ocorrer sem a resposta chegar; diagnóstico stderr é best effort,
+também não pode impedir cleanup. GUI trata EOF/falha do filho, não sucesso.
+
 ## Build, instalação e gates de aceite
 
 Entry points: `nvclean-engine.exe` nativo e `nvclean-app.exe` Python sem console.
@@ -271,6 +320,12 @@ Gates automatizáveis: wire/params/limites/revisions, transições e persistênc
 seleção segura/desconexão simulada, packets 1/127/441/480/512/1024, mono/L-R,
 escala/NaN/bypass/alinhamento, fixture real DSP offline, clocks ±500 ppm por
 30 min simulados, under/overflow, GUI fake/timeout e cleanup. Windows CI:
+incluir stdout saturado/leitor parado, shutdown/EOF durante write bloqueado,
+pipe quebrado/escrita parcial; áudio deve parar antes de qualquer flush e o
+processo sair dentro do prazo, sem resposta falsamente marcada entregue.
+Sondagens de contrato cobrem estados inválidos idle ON/captura sem render,
+devices >65.536 bytes sem truncamento, fallback completo com mesmo id e
+snapshot máximo com Unicode/escapes (verificador local não executa o motor).
 build/exports/depends/version/self-test real DLL, doctor cabo ausente com exit 3
 esperado (não `|| true`), GUI/Tcl inicial sem áudio, install/uninstall e órfãos.
 
@@ -287,6 +342,8 @@ transcrição de uma sessão nem identificação real de dispositivos. As respos
 representativas não cobrem todos os IDs solicitados. `invalid.ndjson` contém
 casos inválidos, inclusive uma linha de JSON malformado, com motivos em
 `invalid-reasons.json`. Não enviar esses exemplos ao motor com áudio real.
+`invalid-states.ndjson` contém regressões D-01: linha 1 idle com pedido ON/mix
+positivo; linha 2 waiting_device capturando apesar de render desconectado.
 
 `python3 windows/contracts/validate_examples.py` verifica sintaxe, refs locais,
 keywords usadas neste schema e exemplos positivos/negativos sem dependências;
