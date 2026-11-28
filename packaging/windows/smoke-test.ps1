@@ -11,6 +11,7 @@ $TestRoot = Join-Path ([IO.Path]::GetTempPath()) ('nvclean-smoke-' + [guid]::New
 $InstallDir = Join-Path $TestRoot 'Installed app with spaces'
 $SavedLocal = $env:LOCALAPPDATA
 $SavedPath = $env:PATH
+$UninstallSucceeded = $false
 function Invoke-TestProcess([string]$Exe, [string[]]$Arguments, [int]$Expected = 0) {
     $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru
     if (-not $p.WaitForExit(120000)) { $p.Kill($true); throw 'Test process timed out' }
@@ -39,6 +40,9 @@ try {
     Invoke-TestProcess $Installer @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',
         '/CURRENTUSER','/NOICONS', "/DIR=`"$InstallDir`"")
     Invoke-TestProcess "$InstallDir/unins000.exe" @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
+    # Inno may leave its original EXE briefly while the detached uninstaller
+    # finishes deleting itself. Exit 0 is the authoritative success checkpoint.
+    $UninstallSucceeded = $true
     if (Test-Path "$InstallDir/nvclean-app.exe") { throw 'App survived uninstall' }
     if (-not (Test-Path $Preferences) -or (Get-FileHash $Preferences).Hash -ne $Before) {
         throw 'Preferences changed/removed during install-test-uninstall'
@@ -55,9 +59,14 @@ try {
         $_.ExecutablePath -and $_.ExecutablePath.StartsWith($TestRoot, [StringComparison]::OrdinalIgnoreCase)
     } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     try {
-        if (Test-Path "$InstallDir/unins000.exe") {
+        if (-not $UninstallSucceeded -and (Test-Path "$InstallDir/unins000.exe")) {
             Invoke-TestProcess "$InstallDir/unins000.exe" @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
         }
+    } catch {
+        # Best-effort fallback only: do not mask the original test failure.
+        # The uninstall in the test body still requires exit 0 and asserts the
+        # payload was removed, preferences preserved and no children remain.
+        Write-Warning "Smoke-test cleanup uninstall failed: $_"
     } finally {
         $env:LOCALAPPDATA = $SavedLocal
         $env:PATH = $SavedPath
