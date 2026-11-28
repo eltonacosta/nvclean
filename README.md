@@ -1,4 +1,4 @@
-# nvclean (Noise Vocal Clean) — limpador de voz do microfone para Linux
+# nvclean (Noise Vocal Clean) — limpador de voz do microfone (Linux; Windows em validação)
 
 O **NVIDIA Broadcast** nunca foi lançado para Linux. Foi por isso que este
 projeto nasceu de engenharia reversa do instalador
@@ -25,11 +25,21 @@ um microfone comum. O áudio do seu microfone real passa por um denoiser neural
 microfone real ──► nvclean.input (Audio/Sink) ──► RNNoise 48 kHz ──► nvclean (Audio/Source) ──► Discord/OBS/Zoom/navegador
 ```
 
+No Windows o desenho é equivalente, mas usa **WASAPI** em vez de PipeWire e um
+cabo de áudio virtual externo (**VB-CABLE**) em vez do filter-chain:
+
+```
+microfone real ──► WASAPI ──► RNNoise 48 kHz ──► CABLE Input ──► CABLE Output ──► Discord/OBS/Zoom/navegador
+```
+
+O projeto **não instala nem redistribui** o VB-CABLE; ele é pré-requisito do
+usuário. Não há driver de kernel próprio nem exige administração.
+
 ## nvclean vs NVIDIA Broadcast
 
 | | NVIDIA Broadcast | nvclean |
 |---|---|---|
-| **Onde roda** | Windows 10/11 | **Linux** |
+| **Onde roda** | Windows 10/11 | **Linux** (validado) e Windows 11 x64 (em validação, com VB-CABLE) |
 | **Hardware** | **exige GPU RTX** | **qualquer CPU** |
 | Modelo | TensorRT `.trtpkg` proprietário | RNNoise (rede neural aberta) |
 | Taxa | 48 kHz mono | 48 kHz (estéreo, 2 instâncias) |
@@ -56,8 +66,10 @@ python3 tools/check-output-untouched.py --verify  # falha se a saída mudou
 
 ## Requisitos e plataformas
 
-**O nvclean roda apenas em Linux.** O filtro é um módulo do PipeWire, o serviço
-usa `systemd --user` e a interface depende de GTK 3 e D-Bus.
+**Linux é a plataforma validada.** O filtro é um módulo do PipeWire, o serviço
+usa `systemd --user` e a interface depende de GTK 3 e D-Bus. A edição Windows
+(alvo: Windows 11 x64) usa WASAPI, um motor C++ com RNNoise e uma interface
+Tkinter; ela ainda **não foi validada com microfone real neste ambiente**.
 
 ### O que o sistema precisa ter
 
@@ -72,6 +84,21 @@ usa `systemd --user` e a interface depende de GTK 3 e D-Bus.
 | `pactl` | opcional | descobrir o microfone padrão sem preferência salva |
 | `root` | **não** | tudo é instalado em `~/.local` e `~/.config` |
 
+### Windows (alvo em validação)
+
+| Requisito | Obrigatório? | Para quê |
+|---|---|---|
+| **Windows 11 x64** | sim, como alvo inicial | binários e instalador x64 |
+| **VB-CABLE** | sim | cabo de áudio virtual: o app renderiza em `CABLE Input` e os apps leem `CABLE Output` |
+| **Administração** | **não** | instalação por usuário, em `%LOCALAPPDATA%\Programs\nvclean`, sem driver próprio |
+| **Autostart / bandeja** | não | fora do escopo inicial no Windows |
+| **Microfone real visível no WASAPI** | sim | selecionado pelo usuário na interface |
+
+Preferências e último nível positivo ficam em
+`%LOCALAPPDATA%\nvclean\config.json`. Fechar a janela encerra o motor; ligar e
+desligar o processamento são ações separadas. No **OFF**, a voz passa em bypass
+(como no Linux), sem exigir reinício do dispositivo.
+
 **Sem GPU:** o processamento é do RNNoise em CPU. Não há dependência de
 CUDA, TensorRT ou placa NVIDIA — o nome "nvclean" é só referência ao app que
 ele substitui.
@@ -84,7 +111,8 @@ ele substitui.
 | **Wayland** e **X11** | ✅ sim |
 | **GNOME sem a extensão AppIndicator** | ⚠️ sem ícone de bandeja (abre a janela) |
 | **Linux ARM (aarch64)** | ❌ não publicado (compila do fonte) |
-| **Windows**, **macOS**, **WSL** | ❌ não |
+| **Windows 11 x64 + VB-CABLE** | ⚠️ alvo em validação (EXE gerado no CI; teste real de mic pendente) |
+| **macOS**, **WSL** | ❌ não |
 
 ## Instalação
 
@@ -124,6 +152,20 @@ sudo apt install librnnoise-dev build-essential python3-gi gir1.2-gtk-3.0 gir1.2
 ./scripts/linux/setup-denoiser.sh
 ```
 
+### Opção 3 — Windows (EXE, em validação)
+
+1. Instale o **VB-CABLE** (pré-requisito externo; o nvclean não o inclui).
+2. Execute o instalador `nvclean-setup-<versão>-x64.exe` gerado no CI. A
+   instalação é por usuário, em `%LOCALAPPDATA%\Programs\nvclean`, sem
+   administração, sem driver e sem iniciar o app automaticamente.
+3. Abra **nvclean** no menu Iniciar, escolha o microfone real e confirme que o
+   cabo virtual está disponível como `CABLE Input`/`CABLE Output`.
+4. Nos apps (Discord/OBS/Zoom), selecione **CABLE Output** como microfone.
+
+O instalador **preserva** preferências e o driver já instalado. O `.exe` é
+gerado como artefato do workflow `windows.yml`; não há Release automática para
+essa plataforma nesta fase.
+
 ## Uso
 
 ```bash
@@ -157,6 +199,16 @@ nvclean-control doctor      # diagnóstico
 `intensity 0.0` equivale a bypass. Nos apps, escolha o microfone **`nvclean`**;
 o microfone físico continua disponível normalmente.
 
+### Windows
+
+A interface `nvclean-app.exe` conversa com `nvclean-engine.exe serve --stdio`
+por **NDJSON v1** na entrada/saída padrão — sem daemon, sem porta e sem
+processo em segundo plano ao fechar. Abrir a janela **não começa a capturar** áudio:
+escolha os IDs de microfone e de cabo e execute `start`. `stop` libera os
+recursos e mantém o estado salvo. O **ON** retoma o último nível positivo;
+`mix = 0` é o **OFF** (bypass). O motor persiste apenas os IDs escolhidos e o
+último nível positivo em `%LOCALAPPDATA%\nvclean\config.json`.
+
 ## Como funciona
 
 - O filtro é um `libpipewire-module-filter-chain` (mesmo mecanismo do
@@ -171,6 +223,12 @@ o microfone físico continua disponível normalmente.
   sempre que o PipeWire reinicia ou o dispositivo é reconectado.
 - A interface não trava: estado, troca de microfone, toggle e intensidade
   rodam fora da thread do GTK, e o medidor usa um único `pw-cat` em streaming.
+
+No Windows, o caminho é WASAPI → RNNoise (motor C++17, `rnnoise.dll`) →
+`CABLE Input`. A GUI em Python/Tkinter envia comandos NDJSON para o motor por
+`stdio`; o motor carrega a DLL por caminho absoluto, sem depender de `PATH` nem
+do diretório atual. O processamento é **somente da entrada**; a saída do
+sistema permanece intocada, como no Linux.
 
 ## Estrutura
 
@@ -188,6 +246,11 @@ src/ladspa/rnnoise_mono.c           variante mono
 tools/test-ladspa.py                testa o plugin isolado
 tools/test-entrada.sh               testa a entrada real: cru vs ON vs bypass
 tools/check-output-untouched.py     prova que a saída não foi alterada
+windows/contracts/                  contrato NDJSON e fixtures (em implementação)
+windows/engine/                     motor C++17 WASAPI/RNNoise (em implementação)
+windows/gui/                        interface Python/Tkinter (em implementação)
+packaging/windows/                  build.ps1 e script Inno Setup (em implementação)
+.github/workflows/windows.yml       CI do EXE (em implementação)
 docs/RELATORIO-LIMPADOR-DE-VOZ.md   engenharia reversa do Broadcast
 CHANGELOG.md                        histórico de versões
 ```
@@ -232,9 +295,22 @@ make -j"$(nproc)" && make install
 RNNOISE_SO=/usr/local/lib/librnnoise.so.0 ./packaging/build-appimage.sh
 ```
 
+### Build Windows (em implementação)
+
+```powershell
+powershell -File packaging/windows/build.ps1 -Version 1.3.0
+```
+
+O build usa MSYS2/UCRT64 para o motor e a `rnnoise.dll`, empacota a interface
+com PyInstaller (`onedir`) e gera o instalador **EXE** com Inno Setup. O
+workflow `.github/workflows/windows.yml` faz o mesmo no CI e guarda o EXE como
+artefato; o ZIP com fontes/licenças acompanha o pacote para cumprir a GPL.
+O RNNoise v0.2 é verificado por checksum antes do build.
+
 O workflow [`.github/workflows/appimage.yml`](.github/workflows/appimage.yml)
 gera o AppImage a cada push (artefato em **Actions → AppImage**) e, em tags
-`v*`, cria a **Release** com o AppImage anexado.
+`v*`, cria a **Release** com o AppImage anexado. O workflow Windows **não**
+publica release nem cria tags: apenas gera o EXE como artefato.
 
 Para lançar uma versão: atualize `VERSION` em `app/nvclean-app` e o
 `CHANGELOG.md`, rode o build, valide com `tools/test-ladspa.py`,

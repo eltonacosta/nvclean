@@ -3,9 +3,10 @@
 O nvclean é distribuído sob a **GNU General Public License v3.0 ou posterior**
 (veja [`LICENSE`](LICENSE)).
 
-O pacote binário (`nvclean-<versão>-x86_64.AppImage`) **empacota** a biblioteca
-`librnnoise.so.0`, que tem licença própria. Este arquivo cumpre o requisito de
-reproduzir os avisos de copyright aplicáveis.
+O pacote Linux (`nvclean-<versão>-x86_64.AppImage`) **empacota** a biblioteca
+`librnnoise.so.0` e o pacote Windows (em implementação) empacota `rnnoise.dll`.
+Ambas têm licença própria. Este arquivo cumpre o requisito de reproduzir os
+avisos de copyright aplicáveis.
 
 ---
 
@@ -13,7 +14,8 @@ reproduzir os avisos de copyright aplicáveis.
 
 `librnnoise.so.0` é empacotada dentro do AppImage
 (`packaging/build-appimage.sh`), e o plugin LADSPA `nvclean_rnnoise_stereo.so`
-liga contra ela.
+liga contra ela. Na edição Windows, `rnnoise.dll` acompanha o instalador EXE e
+é carregada pelo motor C++ por caminho absoluto.
 
 Projeto: <https://github.com/xiph/rnnoise>
 Licença: **BSD-3-Clause**
@@ -69,3 +71,20 @@ distribuição e carregadas em tempo de execução.
 | systemd | LGPL-2.1-or-later | serviço `nvclean-reconnect` |
 
 Todas são compatíveis com a GPL-3.0-or-later.
+
+---
+
+## Windows (em implementação)
+
+| Componente | Redistribuído? | Licença | Uso |
+|---|---|---|---|
+| RNNoise v0.2 (`rnnoise.dll`) | sim | BSD-3-Clause (acima) | inferência no motor C++ |
+| Python 3.12 + Tkinter | sim, via PyInstaller `onedir` | PSF License | interface `nvclean-app.exe` |
+| UCRT / MSVC runtime | sim, via instalador | Microsoft | runtime do motor C++17 |
+| Inno Setup | não (ferramenta de build) | ISC | geração do instalador EXE |
+| PyInstaller | não (ferramenta de build) | GPLv2 com exceção de bootloader | empacotamento da interface |
+| **VB-CABLE** | **não** | licença própria (não livre) | cabo de áudio virtual; pré-requisito instalado pelo usuário |
+
+O VB-CABLE **não é incluído** no instalador: o usuário deve instalá-lo por
+conta própria e observar os termos de licença do produto. O instalador do
+nvclean não instala drivers.
