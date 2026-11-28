@@ -115,7 +115,9 @@ public:
         if(!thread_.joinable())return;
         {std::lock_guard<std::mutex> lock(mutex_);closing_=true;ready_.notify_all();}
         // A broken/unread stdout must not keep capture/process alive forever.
-        if(!ticket_.wait(1000)){abort_=true;failed_=true;audio_.request_shutdown();ready_.notify_all();ticket_.finish_bounded(500);}
+        auto remaining=audio_.cleanup_remaining(1000);
+        if(!remaining)fatal_own_process();
+        if(!ticket_.wait(remaining)){abort_=true;failed_=true;audio_.request_shutdown();ready_.notify_all();remaining=audio_.cleanup_remaining(500);if(!remaining)fatal_own_process();ticket_.finish_bounded(remaining);}
         thread_.join();
         watching_=false;if(watchdog_.joinable())watchdog_.join();
     }
@@ -151,7 +153,7 @@ public:
     bool done()const{return done_;}bool fatal()const{return fatal_;}
     void close(){
         if(!thread_.joinable())return;
-        closing_=true;space_.notify_all();ticket_.finish_bounded(500);
+        closing_=true;space_.notify_all();auto remaining=audio_.cleanup_remaining(500);if(!remaining)fatal_own_process();ticket_.finish_bounded(remaining);
         thread_.join();
     }
 };
@@ -209,10 +211,11 @@ class Controller {
         Telemetry t;
         while(std::chrono::steady_clock::now()<deadline&&!interrupted){
             if(worker_.cancellation_requested()){
-                if(!worker_.wait_stopped(1500))throw Error("E_TIMEOUT","Worker cleanup exceeded shutdown deadline");
+                await_cleanup(worker_);
                 if(operation==Operation::stop)return Telemetry{};
                 throw Error("E_NOT_RUNNING","Audio cancelled by EOF/shutdown");
             }
+            if(operation==Operation::stop&&!worker_.cleanup_remaining())throw Error("E_TIMEOUT","Worker cleanup exceeded shutdown deadline");
             while(worker_.poll(t)){
                 if(t.ack&&t.serial==c.serial){
                     if(operation==Operation::start&&t.running){state_.mic_id=mic;state_.output_id=output;}
@@ -228,6 +231,7 @@ class Controller {
     void save(){if(config_){config_->save({state_.mic_id,state_.output_id,state_.last_positive},state_.warnings);publish();}}
     void stop(){
         scheduled_=false;retry_=0;
+        worker_.begin_cleanup();
         const auto previous=state_;
         // available is only valid in running, even if admission/cleanup fails.
         state_.phase="stopping";state_.available=state_.source_connected=state_.output_connected=false;
@@ -239,6 +243,8 @@ class Controller {
             }else{
                 auto revision=state_.revision;state_=previous;state_.revision=revision;
             }
+            if(e.code=="E_TIMEOUT")worker_.request_shutdown();
+            else worker_.finish_stop();
             publish();throw;
         }
         started_=false;
@@ -267,7 +273,12 @@ public:
         if(m=="status")return state_.value();
         if(m=="devices")return devices();
         if(m=="doctor")return doctor(state_);
-        if(m=="stop"||m=="shutdown"){stop();return state_.value();}
+        if(m=="stop"||m=="shutdown"){
+            if(m=="shutdown")worker_.request_shutdown();
+            stop();
+            if(m=="stop")worker_.finish_stop();
+            return state_.value();
+        }
         if(m=="start"){
             if(started_)throw Error("E_BUSY","Session already started; use mic/reconnect/stop");
             auto mic=r.params["mic_id"].get<std::string>(),output=r.params["output_id"].get<std::string>();

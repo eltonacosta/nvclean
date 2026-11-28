@@ -12,8 +12,45 @@ struct FakeWorker{
     bool cancellation_requested()const{return cancelled;}
     void request_shutdown(){cancelled=true;stopped=true;}
     bool wait_stopped(unsigned ms){++waits;require(ms<=1500,"cleanup deadline");return stopped;}
+    unsigned cleanup_remaining()const{return 1500;}
     bool submit(int){++submitted;if(cancel_at_submit){cancelled=true;stopped=true;}return false;}
 };
+std::uint64_t fake_time=0;
+std::uint64_t fake_clock(){return fake_time;}
+struct NeverCompletes{
+    nv::CleanupDeadline deadline{fake_clock};
+    bool cancelled=false;
+    unsigned waits=0,total_wait=0;
+    bool cancellation_requested()const{return cancelled;}
+    void request_shutdown(){cancelled=true;deadline.begin();}
+    bool submit(int){request_shutdown();return false;}
+    unsigned cleanup_remaining()const{return deadline.remaining();}
+    bool wait_stopped(unsigned ms){++waits;total_wait+=ms;fake_time+=ms;return false;}
+};
+void absolute_teardown(){
+    fake_time=0;NeverCompletes worker;worker.deadline.begin();
+    // Precheck is live, submit injects EOF; completion never arrives. Production
+    // complete_stop must not repeat the expired wait from admit_command.
+    try{nv::complete_stop(worker,true,[&]{nv::admit_command(worker,1);});throw std::runtime_error("missing timeout");}
+    catch(const nv::Error&e){require(e.code=="E_TIMEOUT","never-completes timeout");}
+    require(worker.waits==1&&worker.total_wait==2000&&worker.deadline.expired(),"one absolute deadline no renewed completion wait");
+    worker.request_shutdown();require(worker.cleanup_remaining()==0,"later worker shutdown cannot renew deadline");
+    // IO/worker/output share remaining budget across phases, regardless of when
+    // EOF appears. Fake time is injected into the same production deadline class.
+    for(unsigned cancel_phase=0;cancel_phase<4;++cancel_phase){
+        fake_time=0;nv::CleanupDeadline deadline(fake_clock);deadline.begin();
+        unsigned total=0;
+        for(unsigned phase=0;phase<4;++phase){
+            if(phase==cancel_phase)deadline.begin();
+            auto allowance=deadline.remaining(700);fake_time+=allowance;total+=allowance;
+        }
+        require(total==2000&&deadline.expired(),"phase cancellation never resets total stop/IO/worker/flush budget");
+        deadline.begin();require(deadline.remaining()==0,"expired cleanup stays expired for supervisor");
+    }
+    fake_time=0;nv::CleanupDeadline race(fake_clock);race.begin();fake_time=800;race.terminal();race.clear();
+    require(race.remaining()==1200,"normal-stop clear cannot erase concurrent terminal EOF deadline");
+    fake_time=2000;race.terminal();race.begin();require(race.expired(),"terminal deadline immutable across later phases");
+}
 void shutdown_eof(){
     nv::State s;s.phase="running";s.mic_id="fictional-mic";s.output_id="fictional-cable";s.available=s.source_connected=s.output_connected=true;s.on();
     FakeWorker worker;worker.request_shutdown(); // EOF wins race while shutdown queued.
@@ -115,4 +152,4 @@ void clock_ownership(){
     require(failed.join_for(500)&&failed.failed()&&bad->rates.empty(),"COM init failure never calls borrowed pointer");
 }
 }
-int main(){try{shutdown_eof();reliable_fault();cancellation_deadline();clock_ownership();std::cout<<"D01 EOF+shutdown, D02 terminal/flood, R01 cancellation failures, D04 clock ownership/generation checks passed (fake, no audio)\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{shutdown_eof();absolute_teardown();reliable_fault();cancellation_deadline();clock_ownership();std::cout<<"D01 EOF+shutdown/shared absolute teardown, D02 terminal/flood, R01 cancellation failures, D04 clock ownership/generation checks passed (fake, no audio)\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}

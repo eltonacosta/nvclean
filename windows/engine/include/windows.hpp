@@ -86,13 +86,19 @@ class AudioWorker {
     Spsc<AudioCommand,16> commands_;
     Reports<Telemetry> reports_;
     Handle wake_,quit_,stopped_;
-    std::thread thread_;
+    CleanupDeadline cleanup_;
+    std::atomic<bool> supervised_{true};
+    std::thread thread_,supervisor_;
     void run()noexcept;
 public:
     AudioWorker();~AudioWorker();
     bool submit(const AudioCommand&);
     bool poll(Telemetry&t){return reports_.poll(t);}
-    void request_shutdown(){SetEvent(quit_.get());}
+    void begin_cleanup(){cleanup_.begin();}
+    void finish_stop(){if(!cancellation_requested())cleanup_.clear();}
+    void request_shutdown(){cleanup_.terminal();SetEvent(quit_.get());}
+    unsigned cleanup_remaining(unsigned cap=2000)const{return cleanup_.remaining(cap);}
+    CleanupDeadline&cleanup_deadline(){return cleanup_;}
     bool cancellation_requested()const{return WaitForSingleObject(quit_.get(),0)==WAIT_OBJECT_0;}
     bool wait_stopped(unsigned ms)const{return WaitForSingleObject(stopped_.get(),ms)==WAIT_OBJECT_0;}
     void shutdown();

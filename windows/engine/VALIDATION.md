@@ -169,3 +169,32 @@ Python gate **2/2 passou**; cross-build completo Windowsx64 **sem warnings**.
 SHA256 atual EXE `58b7733a703df0709bb0848ceae08889b7f03856102a39d4e2592fcca397574b`.
 Não executei Controller Win32/pipe real/Windows/DLL/áudio; reteste independente
 necessário. Sem publicação/push/processo persistente, somente árvore engine.
+
+## Adendo: D01 prazo total não renovável
+
+CleanupDeadline de produção agora é compartilhado pelo stop/shutdown, EOF, worker,
+IO/flush e supervisor próprio:2s absolutos desde primeira fase. E_TIMEOUT em
+admit_command não repete completion em complete_stop. Cada wait usa apenas
+remaining; input/output/clock join usam min(limite local,remaining). Supervisor
+independente fataliza somente próprio processo ao vencer prazo mesmo se owner
+COM estiver preso; referências não são liberadas concorrentes nem cleanup alegado.
+Prazo terminal separado só diminui/nunca é apagado por clear de stop normal,
+evitando renovação em EOF concorrente. Supervisor permanece até destruição final.
+
+Regressão usa relógio monotônico falso injetado em CleanupDeadline e funções
+complete_stop/admit_command de produção. Worker nunca completa: precheck vivo,
+submit injeta EOF,1wait/2000ms totais, E_TIMEOUT não gera segundo wait; cleanup
+posterior tem remaining0. Cancelamento nas4fases simuladas totaliza2000ms, não
+4novos budgets. Teste terminal versus clear concorrente preserva deadline anterior.
+Não mede APIs Windows ou agendamento OS; o fatal Win32 real não foi executado.
+
+Limites não cobertos por execução real: Controller completo/stdioWin32,
+DuplicateHandle/CancelSynchronousIo/WriteFile saturado, Event/Wait/Stop/Reset/Release
+COM preso, TerminateProcess/JobObject, escalonamento supervisor e teardown GUI3s.
+Fakes cobrem relógio/admissão/fila/completion/controle emprestado; não provam latência
+de encerramento sob driver/kernel real. Cross-build valida compilação/link somente.
+
+Rebuild final: CTest2/2 passou/core216118assertions; Python gate2/2 passou;
+cross-build todos targets passou, busca de warning/error sem matches (grep exit1
+significa ausência de matches, não falha do build). SHA256EXE atual
+`190e5ce089a2f3e562c6b164e74d21ac51b65186e5e67822e2ffe61290b39213`.

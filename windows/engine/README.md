@@ -67,6 +67,10 @@ dispatcher drena entre requests e ignora relatos antigos por sequence.
 IO usa handle duplicado da própria thread (sem OpenThread) e conclusão por evento;
 cancelamento tem prazo absoluto500ms. Se OS/COM não concluir, encerra somente o
 próprio processo com falha: não promete cleanup/flush completo nem libera COM em voo.
+Stop/EOF/shutdown/IO/worker/flush compartilham deadline absoluto2s, não esperas
+renováveis por fase; supervisor próprio continua ativo até teardown final. Prazo
+terminal de EOF nunca é apagado pelo fim de um stop normal concorrente. Esses
+limites são políticas testadas com relógio fake; deadline Win32 real não foi medido.
 
 Clock: GetService/Release continuam no worker, ponteiro emprestado apenas à thread
 MTA controle enquanto viva; nunca AddRef/Release no controle. Nominal/reset têm

@@ -77,6 +77,7 @@ class Session {
     unsigned fill_=0,input_channels_=0,output_channels_=0,render_capacity_=0;
     bool started_capture_=false,started_render_=false,primed_=false,first_packet_=true,reset_needed_=false;
     HANDLE quit_=nullptr;
+    CleanupDeadline&cleanup_;
     std::chrono::steady_clock::time_point last_capture_,last_render_,last_control_;
     std::chrono::steady_clock::time_point pressure_since_{},last_pressure_{};
     Telemetry telemetry_;
@@ -92,7 +93,7 @@ class Session {
         clock_request_time_=std::chrono::steady_clock::now();clock_heartbeat_=clock_thread_->heartbeat();
     }
     void join_clock(){
-        if(clock_thread_&&!clock_thread_->join_for(500)){TerminateProcess(GetCurrentProcess(),1);std::abort();}
+        if(clock_thread_&&(!cleanup_.remaining(500)||!clock_thread_->join_for(cleanup_.remaining(500)))){TerminateProcess(GetCurrentProcess(),1);std::abort();}
         clock_thread_.reset();
     }
     void initialize_client(IMMDevice*dev,ComPtr<IAudioClient>& client,unsigned channels,DWORD flags,HANDLE event,unsigned&mix_rate){
@@ -135,7 +136,7 @@ class Session {
         if(now-pressure_since_>std::chrono::seconds(5))throw Error("E_AUDIO_STALL","Persistent FIFO pressure; reconnect is required");
     }
 public:
-    Session(const AudioCommand&cmd,HANDLE quit):quit_(quit){
+    Session(const AudioCommand&cmd,HANDLE quit,CleanupDeadline&cleanup):quit_(quit),cleanup_(cleanup){
         try{
             auto ds=enumerate();auto mid=utf8(cmd.mic.data()),oid=utf8(cmd.output.data());validate_pair(ds,mid,oid);
             for(auto&d:ds){if(d.id==mid&&d.flow=="capture")input_channels_=d.channels;if(d.id==oid&&d.flow=="render")output_channels_=d.channels;}
@@ -275,10 +276,11 @@ Error telemetry_error(const Telemetry&t){
 AudioWorker::AudioWorker():wake_(CreateEventW(nullptr,FALSE,FALSE,nullptr)),quit_(CreateEventW(nullptr,TRUE,FALSE,nullptr)),stopped_(CreateEventW(nullptr,TRUE,FALSE,nullptr)){
     if(!wake_.get()||!quit_.get()||!stopped_.get())throw Error("E_INTERNAL","Cannot create worker events");
     thread_=std::thread([this]{run();SetEvent(stopped_.get());});
+    supervisor_=std::thread([this]{while(supervised_){if(cleanup_.expired()){TerminateProcess(GetCurrentProcess(),1);std::abort();}Sleep(1);}});
 }
-AudioWorker::~AudioWorker(){shutdown();}
+AudioWorker::~AudioWorker(){shutdown();supervised_=false;if(supervisor_.joinable())supervisor_.join();}
 bool AudioWorker::submit(const AudioCommand&c){if(cancellation_requested()||!commands_.push(c))return false;SetEvent(wake_.get());return true;}
-void AudioWorker::shutdown(){SetEvent(quit_.get());if(thread_.joinable()){if(!wait_stopped(1500)){TerminateProcess(GetCurrentProcess(),1);std::abort();}thread_.join();}}
+void AudioWorker::shutdown(){request_shutdown();if(thread_.joinable()){auto remaining=cleanup_remaining();if(!remaining||!wait_stopped(remaining)){TerminateProcess(GetCurrentProcess(),1);std::abort();}thread_.join();}}
 void AudioWorker::run()noexcept{
     Telemetry last;
     std::uint64_t sequence=0;
@@ -308,7 +310,7 @@ void AudioWorker::run()noexcept{
                 try{
                     if(command.operation==Operation::shutdown){session.reset();return;}
                     if(command.operation==Operation::stop){session.reset();last.running=false;}
-                    if(command.operation==Operation::start){session.reset();last=Telemetry{};last.serial=command.serial;session=std::make_unique<Session>(command,quit_.get());last=session->telemetry();last.serial=command.serial;}
+                    if(command.operation==Operation::start){session.reset();last=Telemetry{};last.serial=command.serial;session=std::make_unique<Session>(command,quit_.get(),cleanup_);last=session->telemetry();last.serial=command.serial;}
                     if(command.operation==Operation::mix){if(!session)throw Error("E_NOT_RUNNING","Audio session is not active");session->target(command.mix);}
                 }catch(const Error&e){session.reset();last.running=false;last.fault=fault_of(e);last.hr=e.has_hr?static_cast<HRESULT>(e.hr):S_OK;}
                 catch(...){session.reset();last.running=false;last.fault=Fault::internal;}
