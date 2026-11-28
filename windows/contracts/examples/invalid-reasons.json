@@ -1,0 +1,19 @@
+{
+  "1": "Versão desconhecida; com id seguro o motor responde E_PROTOCOL_VERSION.",
+  "2": "ID deve ser inteiro positivo.",
+  "3": "Intensidade acima de 1.",
+  "4": "Intensidade string não é número.",
+  "5": "start exige output_id.",
+  "6": "off não recebe parâmetros; não equivale a stop.",
+  "7": "ID do endpoint vazio.",
+  "8": "Método não permitido; captura de sistema não existe.",
+  "9": "Campo de envelope desconhecido.",
+  "10": "Mutador/status exige snapshot completo, não ack parcial.",
+  "11": "seq começa em 1.",
+  "12": "Meter não admite valor abaixo de -100 dBFS.",
+  "13": "params é obrigatório, inclusive quando vazio.",
+  "14": "Booleano não é ID inteiro.",
+  "15": "NaN não pertence ao JSON estrito.",
+  "16": "Chaves duplicadas são rejeitadas antes do schema.",
+  "17": "JSON truncado; sem envelope seguro, cleanup e exit 2."
+}

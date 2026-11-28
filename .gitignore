@@ -7,6 +7,16 @@ dist/
 *.so
 *.so.*
 
+# Build Windows (gerado por packaging/windows/build.ps1)
+*.exe
+*.msi
+*.dll
+*.pyd
+packaging/windows/Output/
+packaging/windows/build/
+windows/engine/build/
+windows/gui/build/
+
 # Python
 __pycache__/
 *.py[cod]
