@@ -66,6 +66,12 @@ build não é bit-a-bit reproduzível. Não há hash inventado de pacotes futuro
 Fontes de toolchain/sysroot/Windows SDK são pré-requisitos externos; os runtimes
 GCC distribuídos usam a exceção de runtime, com avisos preservados.
 
+**Licença dos pesos não confirmada:** a investigação de fontes oficiais não
+encontrou declaração explícita para o modelo v0.2 separado. Ver
+[`MODEL-LICENSE.md`](MODEL-LICENSE.md). Hash/COPYING do código e áudio de treino
+CC0 não bastam para concluir permissão. Distribuição binária/modelo permanece
+limitada por esse esclarecimento; não impede corrigir/testar código local.
+
 ## Saídas e licenças
 
 - `dist/nvclean-1.3.0-windows-x64-setup.exe`: único instalador Inno, **não assinado**.
@@ -114,6 +120,16 @@ em path com espaços e preferências intactas. Verifica saída de processos e
 não tolera falhas com `|| true`. Teste sanitiza PATH para não mascarar DLLs.
 O teste de instalação recusa instalação real já registrada e mantém seus logs
 em pasta temporária própria. Não roda nenhum comando `start` de áudio.
+
+O gate de runtime exige o schema/validador integrado do contrato `f07ee90`,
+verificados por SHA256, com snapshot completo e invariantes, além dos checks
+nomeados do motor. Relatório parcial não passa. O self-test exige tamanho/taxa,
+delay medido e correlação finita acima do limiar nativo, não apenas `ok:true`.
+Métricas validadas são condições necessárias; só a execução real da DLL/CTest
+no Windows comprova o teste nativo. A confirmação final do shape Backend deve
+acompanhar integração; nenhuma fixture Python é prova de DSP real.
+Cleanup só considera EXEs exatos de stage novo criado por esta execução;
+preflight recusado não enumera nem termina processos de stage prévio.
 
 **Neste host Linux ARM64 não foram executados PowerShell/ISCC/MSYS2, CMake,
 PyInstaller Windows, CI, instalador ou áudio.** Não há EXE produzido aqui.

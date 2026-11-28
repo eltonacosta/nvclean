@@ -9,9 +9,13 @@ RNNoise v0.2: BSD-3-Clause; RNNoise-COPYING.txt and RNNoise-AUTHORS.txt are
 copied in full from the locked upstream commit. This includes the 2024
 Jean-Marc Valin and 2023 Amazon notices, not the older Linux summary alone.
 Default model: the exact upstream model archive is retained in SOURCE;
-the model archive does not contain an independent license document. The
-upstream source COPYING applies at project level; review model provenance
-before external redistribution. No custom model or runtime download is used.
+the model archive does not contain an independent license document. Upstream
+COPYING is BSD-3 for source, but no explicit upstream grant for these separately
+downloaded weights was confirmed. DO NOT infer model permission from its hash
+or project COPYING. Binary/source redistribution containing this model remains
+unresolved pending explicit upstream terms or an appropriate licensing review.
+See MODEL-LICENSE.md and upstream issues #284/#286. No custom model or runtime
+download is used. Preparation/build tests are not distribution approval.
 
 nlohmann/json 3.11.3: MIT; full header including notice is retained.
 CPython 3.12.10: PSF and bundled component licenses, copied from the actual

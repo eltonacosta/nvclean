@@ -44,7 +44,10 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
       - name: Packaging helper tests (offline)
         shell: pwsh
-        run: python -m unittest discover -s packaging/windows/tests -v
+        run: |
+          python -m unittest discover -s packaging/windows/tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging Python tests failed' }
+          ./packaging/windows/tests/ownership.Tests.ps1
       - name: Build, offline tests, installer and source
         shell: pwsh
         env:

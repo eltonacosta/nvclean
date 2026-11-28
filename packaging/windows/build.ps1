@@ -18,6 +18,8 @@ $OldPath = $env:PATH
 $OldMsystem = $env:MSYSTEM
 $OldLocalAppData = $env:LOCALAPPDATA
 $InnoInstalled = $false
+$StageOwned = $false
+. "$PSScriptRoot/ownership.ps1"
 function Run([string]$Exe, [string[]]$Arguments) {
     & $Exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Exe exited $LASTEXITCODE" }
@@ -59,9 +61,11 @@ try {
         '--only-binary=:all:','--require-hashes','-r',"$PSScriptRoot/requirements-build.txt")
     $env:MSYSTEM = 'UCRT64'
     $env:PATH = "$MsysRoot/ucrt64/bin;$MsysRoot/usr/bin;$OldPath"
-    # bash login path preserves UCRT64 selection. Convert only the repository path.
+    # No -c/interpolated shell program: checkout paths are ordinary argv, even
+    # with spaces, apostrophes, dollar signs or command-substitution characters.
     $UnixRoot = (& "$MsysRoot/usr/bin/cygpath.exe" -u $Root).Trim()
-    Run "$MsysRoot/usr/bin/bash.exe" @('-lc', "bash '$UnixRoot/packaging/windows/build-rnnoise.sh'")
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot convert checkout path for MSYS2' }
+    Run "$MsysRoot/usr/bin/bash.exe" @('--noprofile','--norc', "$UnixRoot/packaging/windows/build-rnnoise.sh")
     $Cmake = "$MsysRoot/ucrt64/bin/cmake.exe"
     Run $Cmake @('-S', "$Root/windows/engine", '-B', "$Build/engine", '-G', 'Ninja',
         '-DCMAKE_BUILD_TYPE=Release','-DBUILD_TESTING=ON',
@@ -76,6 +80,8 @@ try {
         '--name','nvclean-app','--paths',"$Root/windows/gui", '--distpath',"$Build/frozen",
         '--workpath',"$Build/pyinstaller", '--specpath',"$Build", "$Root/windows/gui/main.py")
     New-Item -ItemType Directory $Stage | Out-Null
+    # New-Item is non-Force and must succeed before cleanup may inspect stage.
+    $StageOwned = $true
     Copy-Item "$Build/frozen/nvclean-app/*" $Stage -Recurse
     Copy-Item $Engines[0].FullName "$Stage/nvclean-engine.exe"
     New-Item -ItemType Directory "$Stage/native" | Out-Null
@@ -121,11 +127,9 @@ try {
     }
     $Lines | Set-Content "$Dist/nvclean-$Version-windows-x64-SHA256SUMS.txt" -Encoding ascii
 } finally {
-    # An integration bug must not leave our staged engine running. Only this
-    # build's exact stage directory is eligible, never another user's engine.
-    $Orphans = @(Get-CimInstance Win32_Process | Where-Object {
-        $_.ExecutablePath -and $_.ExecutablePath.StartsWith($Stage + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
-    })
+    # A refused preflight owns NOTHING, including an existing stage's processes.
+    # Only exact app EXEs in the newly-created stage are eligible, not a prefix.
+    $Orphans = @(Get-OwnedStageProcesses -StageOwned $StageOwned -Stage $Stage)
     foreach ($Orphan in $Orphans) { Stop-Process -Id $Orphan.ProcessId -Force -ErrorAction SilentlyContinue }
     $env:PATH = $OldPath
     $env:MSYSTEM = $OldMsystem

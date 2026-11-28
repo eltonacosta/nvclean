@@ -155,6 +155,7 @@ def licenses(stage: Path, python_home: Path, msys: Path) -> None:
     if not found:
         raise ValueError("No native toolchain license notices found")
     shutil.copy2(Path(__file__).with_name("THIRD-PARTY.txt"), target / "README.txt")
+    shutil.copy2(Path(__file__).with_name("MODEL-LICENSE.md"), target / "MODEL-LICENSE.md")
 
 
 def is_license(name: str) -> bool:
