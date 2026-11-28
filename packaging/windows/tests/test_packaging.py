@@ -116,9 +116,11 @@ class ArchiveSafety(unittest.TestCase):
         uploads = [step for step in steps if 'uses: actions/upload-artifact@' in step]
         self.assertEqual(len(uploads), 1)
         for step in uploads:
-            self.assertIn("if: ${{ success() && vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED == 'true' }}", step)
+            self.assertIn("hashFiles('packaging/windows/DISTRIBUTION_APPROVED') != ''", step)
+            self.assertIn('vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED ==', step)
             self.assertIn('dist/nvclean-1.4.0-windows-x64-source.zip', step)
-        self.assertIn("always() && vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED != 'true'", workflow)
+        self.assertIn("hashFiles('packaging/windows/DISTRIBUTION_APPROVED') == ''", workflow)
+        self.assertIn("vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED != 'true'", workflow)
         self.assertIn('gate de licenciamento', workflow)
         self.assertIn('GITHUB_STEP_SUMMARY', workflow)
         self.assertNotIn('uses: actions/cache@', workflow)

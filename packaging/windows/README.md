@@ -72,14 +72,18 @@ encontrou declaração explícita para o modelo v0.2 separado. Ver
 CC0 não bastam para concluir permissão. Distribuição binária/modelo permanece
 limitada por esse esclarecimento; não impede corrigir/testar código local.
 
-O upload na CI fica **desligado por padrão**. Sem a variável de repositório
-`NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED` exatamente `true`, push/PR/execução
-manual fazem build/testes, mas não disponibilizam setup, fontes ou modelo.
-O resumo do run mostra o bloqueio; arquivos ficam apenas no runner temporário.
+O upload na CI fica **desligado por padrão**. Ele só acontece quando há
+autorização documentada de uma das duas formas: variável de repositório
+`NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED == 'true'` **ou** arquivo versionado
+`packaging/windows/DISTRIBUTION_APPROVED`. Sem qualquer uma delas, push/PR/execução
+manual fazem build/testes, mas não disponibilizam setup, fontes ou modelo; o
+resumo do run mostra o bloqueio e os arquivos ficam só no runner temporário.
 Não anexar modelo/binário/fontes em logs, caches, anexos ou artifacts alternativos.
-Só habilitar essa variável após esclarecimento apropriado e documentado da
-licença e autorização aplicável de distribuição. Não é autoaprovação do código,
-comprovação de áudio, assinatura, permissão geral de publicação ou Release.
+
+Para a versão 1.4.0, o dono do repositório registrou a autorização explícita no
+arquivo `DISTRIBUTION_APPROVED`, limitada a este release. Isso não esclarece a
+licença dos pesos, não é autoaprovação do código, comprovação de áudio,
+assinatura, permissão geral de publicação ou autorização para releases futuros.
 Este código não cria nem habilita a variável e não altera o workflow Linux.
 
 ## Saídas e licenças

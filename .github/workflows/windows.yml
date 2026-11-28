@@ -57,15 +57,15 @@ jobs:
         shell: pwsh
         run: ./packaging/windows/smoke-test.ps1 -Version 1.4.0
       - name: 'Binário/fontes com modelo não disponibilizados: gate de licenciamento'
-        if: ${{ always() && vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED != 'true' }}
+        if: ${{ always() && vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED != 'true' && hashFiles('packaging/windows/DISTRIBUTION_APPROVED') == '' }}
         shell: pwsh
         run: |
           '## Distribuição Windows bloqueada por licenciamento' >> $env:GITHUB_STEP_SUMMARY
           'Binário e fontes com modelo NÃO disponibilizados. Build/testes não autorizam distribuir os pesos RNNoise. Arquivos permanecem somente no runner temporário; nenhum upload alternativo é permitido.' >> $env:GITHUB_STEP_SUMMARY
       - name: Store installer and exact source ONLY after licensing clearance (no Release)
-        # Default-off, including push/PR/manual runs. Only repository governance
-        # may enable after documented license clearance and applicable approval.
-        if: ${{ success() && vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED == 'true' }}
+        # Default-off, including push/PR/manual runs. Enabling requires either the
+        # repository variable or the committed, documented owner approval file.
+        if: ${{ success() && (vars.NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED == 'true' || hashFiles('packaging/windows/DISTRIBUTION_APPROVED') != '') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nvclean-1.4.0-windows-x64-unsigned

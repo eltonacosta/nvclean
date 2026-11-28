@@ -1,0 +1,14 @@
+# Autorização de distribuição — nvclean 1.4.0
+
+Registro da decisão do dono do repositório em 2026-11-28: publicar o instalador
+Windows (`nvclean-1.4.0-windows-x64-setup.exe`), as fontes correspondentes e o
+`SHA256SUMS.txt` como artefato do workflow `windows.yml`, e incluí-los no release
+`v1.4.0`.
+
+Escopo: somente este release/versão. Não autoriza assinatura de código, driver de
+kernel, redistribuição do VB-CABLE nem afirmar que o áudio foi validado em
+Windows real.
+
+A licença de redistribuição dos pesos do RNNoise continua sem confirmação
+documental; esta autorização é uma decisão explícita do proprietário, não uma
+conclusão sobre licenciamento. O instalador permanece não assinado.

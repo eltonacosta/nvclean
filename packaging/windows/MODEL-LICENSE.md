@@ -44,10 +44,12 @@ termos inequívocos e repetir build/ABI/DSP/qualidade; não trocar silenciosamen
 v0.2 por v0.1.1 nem presumir compatibilidade. Nenhum envio externo é autorizado
 por este documento ou pelo workflow artifact-only.
 
-O workflow Windows bloqueia upload por padrão: requer variável de repositório
-`NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED == 'true'` e build/testes bem-sucedidos.
-Não definir/habilitar a variável sem esclarecimento de licença documentado e
-autorização aplicável. Sem ela, binário/fontes/modelo ficam só no runner
-temporário, com aviso no resumo e sem artifacts, anexos, logs ou caches com
-conteúdo do modelo. Este gate não altera publicação Linux nem concede aprovação
+O workflow Windows bloqueia upload por padrão: exige build/testes bem-sucedidos
+e autorização documentada, seja pela variável de repositório
+`NVCLEAN_WINDOWS_DISTRIBUTION_APPROVED == 'true'`, seja pelo arquivo versionado
+`packaging/windows/DISTRIBUTION_APPROVED`. Para 1.4.0, o dono registrou a
+autorização nesse arquivo, limitada ao release `v1.4.0`; o esclarecimento da
+licença dos pesos continua pendente. Sem autorização, binário/fontes/modelo
+ficam só no runner temporário, com aviso no resumo e sem artifacts, anexos,
+logs ou caches com conteúdo do modelo. Este gate não altera publicação Linux nem concede aprovação
 de código/áudio, assinatura ou autorização geral para publicar.
