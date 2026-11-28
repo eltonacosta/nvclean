@@ -1,0 +1,40 @@
+nvclean Windows — notices index (full upstream notices are in this directory)
+
+nvclean: GPL-3.0-or-later; nvclean-GPL-3.0.txt. Exact corresponding application
+source, RNNoise source/model, headers, build scripts and locked build inputs
+are included in SOURCE and in the companion -source.zip. Do not distribute
+the setup without its corresponding source. No proprietary driver is included.
+
+RNNoise v0.2: BSD-3-Clause; RNNoise-COPYING.txt and RNNoise-AUTHORS.txt are
+copied in full from the locked upstream commit. This includes the 2024
+Jean-Marc Valin and 2023 Amazon notices, not the older Linux summary alone.
+Default model: the exact upstream model archive is retained in SOURCE;
+the model archive does not contain an independent license document. The
+upstream source COPYING applies at project level; review model provenance
+before external redistribution. No custom model or runtime download is used.
+
+nlohmann/json 3.11.3: MIT; full header including notice is retained.
+CPython 3.12.10: PSF and bundled component licenses, copied from the actual
+official runtime and matching source distribution. Tcl/Tk 8.6.15: upstream
+license. PyInstaller 6.12.0: GPL with bootloader exception; complete COPYING
+and exception retained from its source. Hooks-contrib and all wheel/sdist
+license/copyright files are copied without truncation. Build packages are
+not all runtime components; their notices are retained conservatively.
+
+UCRT64 GCC/MinGW-w64/winpthreads runtimes: retain the corresponding toolchain
+notices under UCRT64. GCC target runtime uses the GCC Runtime Library
+Exception where applicable. Exact installed package versions are recorded
+in SOURCE/build-manifest.json; do not strip or substitute their licenses.
+Windows system DLLs/UCRT provided by Windows are NOT copied from System32.
+CPython's bundled Microsoft runtime files are included only as provided by
+the official CPython distribution; retain its redistribution notices.
+
+Inno Setup compiler: build tool, not installed as part of nvclean. Original
+installer metadata/notices remain intact. No commercial license is bought
+by these scripts. See https://jrsoftware.org/files/is/license.txt.
+
+VB-CABLE: external prerequisite installed by the user under its own terms.
+No VB-CABLE files, driver installer or license grant are part of this package.
+
+This installer/application is UNSIGNED. SHA256 verifies content only; it does
+not establish publisher identity or suppress SmartScreen/antivirus warnings.

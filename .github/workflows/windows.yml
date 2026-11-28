@@ -1,0 +1,65 @@
+name: Windows installer (unsigned)
+
+on:
+  push:
+    branches: ['**']
+    paths: ['windows/**', 'packaging/windows/**', '.github/workflows/windows.yml', 'LICENSE']
+  pull_request:
+    paths: ['windows/**', 'packaging/windows/**', '.github/workflows/windows.yml', 'LICENSE']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    # Build host, not a claim of Windows Server or Windows 11 audio support.
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: UCRT64 toolchain (isolated in runner temp)
+        id: msys
+        uses: msys2/setup-msys2@61f9e5e925871ba6c9e3e8da24ede83ea27fa91f # v2.27.0
+        with:
+          msystem: UCRT64
+          path-type: minimal
+          update: true
+          cache: false
+          location: RUNNER_TEMP
+          install: >-
+            autoconf automake libtool make
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Packaging helper tests (offline)
+        shell: pwsh
+        run: python -m unittest discover -s packaging/windows/tests -v
+      - name: Build, offline tests, installer and source
+        shell: pwsh
+        env:
+          MSYS2_ROOT: ${{ steps.msys.outputs.msys2-location }}
+        run: ./packaging/windows/build.ps1 -Version 1.3.0
+      - name: Install, check and uninstall only the temporary app
+        shell: pwsh
+        run: ./packaging/windows/smoke-test.ps1 -Version 1.3.0
+      - name: Store installer and exact corresponding source (no Release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nvclean-1.3.0-windows-x64-unsigned
+          path: |
+            dist/nvclean-1.3.0-windows-x64-setup.exe
+            dist/nvclean-1.3.0-windows-x64-source.zip
+            dist/nvclean-1.3.0-windows-x64-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
